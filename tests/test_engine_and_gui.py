@@ -21,6 +21,7 @@ from core.sandbox_parser import (
     parse_assembly_code,
 )
 from core.usr_loader import save_usr_design, scan_usr_designs
+from lib import AMINO_ACIDS, list_lib_presets
 from scenarios.scenario_hydrolysis import HYDROLYSIS_TEMPLATE_CODE
 from scenarios.scenario_pp_fusion import PP_FUSION_TEMPLATE_CODE
 
@@ -259,8 +260,72 @@ def test_pause_on_thought_clock() -> None:
     print("    OK: Simulation clock advances strictly on discrete actions.")
 
 
+def test_lib_presets_and_safe_imports() -> None:
+    print("[7/8] Testing lib/ biological presets (Amino Acids, Peptides, Hemoglobin, Photosystem II/I) & safe sandbox imports...")
+    # 1) Verify all 20 standard amino acids are present
+    assert len(AMINO_ACIDS) == 20
+    assert set(AMINO_ACIDS.keys()) == set("ACDEFGHIKLMNPQRSTVWY")
+
+    # 2) Verify every preset in list_lib_presets() parses cleanly and folds without unexpected aggregation
+    presets = list_lib_presets()
+    assert len(presets) >= 4
+    engine = ProteinPhysicsEngine(max_batches=8)
+    suite = InstrumentSuite(engine)
+    for preset in presets:
+        cfg = parse_assembly_code(preset.source_code, source_label=preset.key)
+        tubes = suite.synthesize_batch(cfg, num_aliquots=2)
+        engine.advance_time(1.0e7, aliquot_ids=tubes)
+        gt = engine.get_debug_ground_truth(tubes[0])
+        assert gt["is_folded"] is True, f"Preset '{preset.key}' failed to fold cleanly: {gt}"
+        assert gt["is_aggregated"] is False, f"Preset '{preset.key}' unexpectedly aggregated: {gt}"
+        dls = suite.run_dls(tubes[0])
+        cd = suite.run_cd_spectroscopy(tubes[0])
+        assert dls.summary_metrics["Peak_Rh_nm"] < 20.0, f"Preset '{preset.key}' unexpected DLS: {dls.summary_metrics}"
+        assert cd.summary_metrics["MRE_208nm"] < 0.0 or cd.summary_metrics["MRE_222nm"] < 0.0
+
+    # 3) Verify custom user code importing from lib.photosystem & lib.amino_acids works purely via AST
+    hybrid_code = '''
+from core.schema import MetalCluster, PeptideDomain, SupramolecularAssembly
+from lib.amino_acids import AMPHIPATHIC_HELIX_UNIT, HIS_CHELATION_TAG
+from lib.photosystem import PSII_D1_CoreDomain, PSII_KokCyclePulse, ThylakoidLumenBuffer
+
+class CustomPartner(PeptideDomain):
+    name = "CustomPartner"
+    sequence = "M" + AMPHIPATHIC_HELIX_UNIT * 2 + HIS_CHELATION_TAG + AMPHIPATHIC_HELIX_UNIT
+    position = (0.0, -5.8, 0.0)
+    euler_angles = (0.0, 90.0, 180.0)
+    secondary_structure_hint = "helix"
+
+class HybridOsCore(MetalCluster):
+    name = "HybridOsCore"
+    elements = ["Os", "Ir", "Mn", "Ca"]
+    coordination_radius = 2.4
+    position = (0.0, 0.0, 0.0)
+    geometry = "cubane"
+
+class HybridPSII(SupramolecularAssembly):
+    name = "HybridPSII_Test"
+    scenario_id = "hydrolysis"
+    domains = [PSII_D1_CoreDomain, CustomPartner]
+    clusters = [HybridOsCore]
+    pulse_protocol = PSII_KokCyclePulse
+    buffer = ThylakoidLumenBuffer
+'''
+    cfg_hybrid = parse_assembly_code(hybrid_code)
+    assert cfg_hybrid.name == "HybridPSII_Test"
+    assert len(cfg_hybrid.domains) == 2
+
+    # 4) Wildcard import from lib must still be blocked
+    try:
+        parse_assembly_code("from lib.hemoglobin import *\n" + HYDROLYSIS_TEMPLATE_CODE)
+        raise AssertionError("Sandbox failed to block wildcard import from lib!")
+    except SandboxSecurityError:
+        pass
+    print(f"    OK: All {len(presets)} lib/ presets (PSII, PSI, Hemoglobin, Rubredoxin) folded cleanly & safe lib imports verified.")
+
+
 def test_pyqt5_gui_headless() -> None:
-    print("[7/7] Testing PyQt5 three-column workbench GUI (headless offscreen)...")
+    print("[8/8] Testing PyQt5 three-column workbench GUI (headless offscreen)...")
     from PyQt5.QtWidgets import QApplication
     from gui.main_window import ProteinLabMainWindow
 
@@ -324,5 +389,6 @@ if __name__ == "__main__":
     test_destructive_instruments_and_budget()
     test_usr_loader()
     test_pause_on_thought_clock()
+    test_lib_presets_and_safe_imports()
     test_pyqt5_gui_headless()
-    print("\nALL 7 VERIFICATION SUITES PASSED!")
+    print("\nALL 8 VERIFICATION SUITES PASSED!")

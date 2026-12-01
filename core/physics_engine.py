@@ -22,7 +22,7 @@ from __future__ import annotations
 import copy
 import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 from ase import Atoms
@@ -154,9 +154,11 @@ class Aliquot:
     aliquot_id: str
     batch_id: str
     config: Any  # AssemblyConfig
-    status: str = "ACTIVE"  # ACTIVE | RUINED
+    status: str = "ACTIVE"  # ACTIVE | RUINED | LOCKED_IN_TESTBED | TESTBED_PASSED | TESTBED_FAILED
     created_at_fs: float = 0.0
     elapsed_fs: float = 0.0
+    locked_in_testbed: bool = False
+    testbed_verdict: Optional[bool] = None
     _state: _HiddenPhysicsState = field(default_factory=_HiddenPhysicsState)
 
 
@@ -166,6 +168,10 @@ class BudgetExhaustedError(RuntimeError):
 
 class AliquotNotFoundError(KeyError):
     """Raised when an invalid aliquot_id is referenced."""
+
+
+class ProteinLockedInTestbedError(RuntimeError):
+    """Raised when attempting to operate on a protein after it was dropped into a Testbed."""
 
 
 class ProteinPhysicsEngine:
@@ -179,6 +185,9 @@ class ProteinPhysicsEngine:
         self._seed = seed
         self._aliquots: Dict[str, Aliquot] = {}
         self._batch_counter = 0
+        self._last_testbed_result: Optional[Any] = None
+        self._testbed_history: List[Any] = []
+        self._testbed_signal_callbacks: List[Callable[[Any], None]] = []
 
     @property
     def remaining_batches(self) -> int:
@@ -186,7 +195,9 @@ class ProteinPhysicsEngine:
 
     @property
     def available_aliquot_count(self) -> int:
-        return sum(1 for a in self._aliquots.values() if a.status == "ACTIVE")
+        return sum(
+            1 for a in self._aliquots.values() if a.status == "ACTIVE" and not a.locked_in_testbed
+        )
 
     def list_aliquots(self) -> List[Dict[str, Any]]:
         """Return public non-leaking inventory of all sample tubes."""
@@ -199,18 +210,70 @@ class ProteinPhysicsEngine:
                     "assembly_name": alq.config.name,
                     "scenario_id": alq.config.scenario_id,
                     "status": alq.status,
+                    "locked_in_testbed": alq.locked_in_testbed,
+                    "testbed_verdict": alq.testbed_verdict,
                     "elapsed_fs": alq.elapsed_fs,
                 }
             )
         return items
 
     def reset_experiment_budget(self) -> None:
-        """Reset all aliquots, simulation clock, and synthesis budget."""
+        """Reset all aliquots, simulation clock, testbed signals, and synthesis budget."""
         self.used_batches = 0
         self.sim_time_fs = 0.0
         self._aliquots.clear()
         self._batch_counter = 0
+        self._last_testbed_result = None
+        self._testbed_history.clear()
         self._rng = np.random.default_rng(self._seed)
+
+    # ------------------------------------------------------------------
+    # Testbed Lockout & PASS/FAIL Signal Export API
+    # ------------------------------------------------------------------
+
+    def lock_aliquot_for_testbed(self, aliquot_id: str) -> None:
+        """Irreversibly lock an aliquot once dropped into a Testbed."""
+        alq = self._get_aliquot(aliquot_id)
+        if alq.locked_in_testbed:
+            raise ProteinLockedInTestbedError(
+                f"Aliquot '{aliquot_id}' is already locked in a Testbed."
+            )
+        alq.locked_in_testbed = True
+        alq.status = "LOCKED_IN_TESTBED"
+
+    def _advance_locked_aliquot_in_testbed(self, alq: Aliquot, dt_fs: float) -> None:
+        """Internal hook used exclusively by Testbed chamber to step locked protein physics."""
+        if dt_fs <= 0.0:
+            return
+        self.sim_time_fs += float(dt_fs)
+        alq.elapsed_fs += float(dt_fs)
+        self._step_aliquot_physics(alq, float(dt_fs))
+
+    def receive_testbed_signal(self, result: Any) -> None:
+        """Receive final PASS/FAIL signal from TestbedRunner and notify subscribers."""
+        self._last_testbed_result = result
+        self._testbed_history.append(result)
+        for cb in list(self._testbed_signal_callbacks):
+            cb(result)
+
+    def get_last_testbed_signal(self) -> Optional[bool]:
+        """Public API: return latest Testbed PASS (True) / FAIL (False) signal, or None."""
+        if self._last_testbed_result is None:
+            return None
+        return bool(self._last_testbed_result.passed)
+
+    def get_last_testbed_result(self) -> Optional[Any]:
+        """Public API: return structured TestbedRunResult from the most recent Testbed run."""
+        return self._last_testbed_result
+
+    def get_testbed_history(self) -> List[Any]:
+        """Public API: return chronological list of all TestbedRunResult signals."""
+        return list(self._testbed_history)
+
+    def register_testbed_signal_callback(self, callback: Callable[[Any], None]) -> None:
+        """Subscribe to Testbed PASS/FAIL completion signals emitted to the engine."""
+        if callback not in self._testbed_signal_callbacks:
+            self._testbed_signal_callbacks.append(callback)
 
     # ------------------------------------------------------------------
     # Public Core Simulation Actions (Pause-on-Thought Discrete Triggers)
@@ -280,16 +343,20 @@ class ProteinPhysicsEngine:
         if dt_fs <= 0:
             raise ValueError("dt_fs must be positive.")
 
-        self.sim_time_fs += float(dt_fs)
-        targets = (
-            [self._get_aliquot(aid) for aid in aliquot_ids]
-            if aliquot_ids is not None
-            else list(self._aliquots.values())
-        )
+        if aliquot_ids is not None:
+            targets = [self._get_aliquot(aid) for aid in aliquot_ids]
+            for alq in targets:
+                if alq.locked_in_testbed:
+                    raise ProteinLockedInTestbedError(
+                        f"Aliquot '{alq.aliquot_id}' is locked in a Testbed and cannot be externally manipulated."
+                    )
+        else:
+            targets = [a for a in self._aliquots.values() if not a.locked_in_testbed]
 
+        self.sim_time_fs += float(dt_fs)
         updated = 0
         for alq in targets:
-            if alq.status != "ACTIVE":
+            if alq.status != "ACTIVE" or alq.locked_in_testbed:
                 continue
             alq.elapsed_fs += float(dt_fs)
             self._step_aliquot_physics(alq, float(dt_fs))

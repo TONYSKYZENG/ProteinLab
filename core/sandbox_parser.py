@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import math
 import re
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from ase.data import atomic_numbers
@@ -78,6 +79,13 @@ ALLOWED_IMPORT_MODULES: Set[str] = {
     "schema",
     "typing",
     "__future__",
+}
+
+ALLOWED_LIB_MODULES: Dict[str, str] = {
+    "lib.amino_acids": "amino_acids.py",
+    "lib.peptides": "peptides.py",
+    "lib.hemoglobin": "hemoglobin.py",
+    "lib.photosystem": "photosystem.py",
 }
 
 ALLOWED_SCHEMA_BASES: Set[str] = {
@@ -258,10 +266,8 @@ class _SandboxASTExtractor:
         self.constants: Dict[str, Any] = {}
         self.classes: Dict[str, _DeclaredClass] = {}
 
-    def parse(self, source_code: str, source_label: str = "editor") -> AssemblyConfig:
-        if not source_code or not source_code.strip():
-            raise SandboxValidationError("Submitted design code is empty.")
-
+    def _parse_module_definitions(self, source_code: str, source_label: str) -> None:
+        """Populate `self.constants` and `self.classes` purely via static AST walk."""
         try:
             tree = ast.parse(source_code, filename=source_label, mode="exec")
         except SyntaxError as exc:
@@ -269,14 +275,13 @@ class _SandboxASTExtractor:
                 f"Python syntax error at line {exc.lineno}: {exc.msg}"
             ) from exc
 
-        # Pass 1: strictly validate top-level statements
         for node in tree.body:
             if isinstance(node, ast.ImportFrom):
                 self._validate_import_from(node)
             elif isinstance(node, ast.Import):
                 raise SandboxSecurityError(
                     f"Line {node.lineno}: Arbitrary 'import' statements are blocked in sandbox. "
-                    "Only 'from core.schema import ...' is permitted."
+                    "Only 'from core.schema import ...' and 'from lib.<preset> import ...' are permitted."
                 )
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
                 # Module docstring is permitted.
@@ -293,6 +298,12 @@ class _SandboxASTExtractor:
                     "Only declarative class definitions and constant assignments are permitted."
                 )
 
+    def parse(self, source_code: str, source_label: str = "editor") -> AssemblyConfig:
+        if not source_code or not source_code.strip():
+            raise SandboxValidationError("Submitted design code is empty.")
+
+        self._parse_module_definitions(source_code, source_label=source_label)
+
         # Locate the target SupramolecularAssembly subclass
         assembly_classes = [
             c for c in self.classes.values() if c.base == "SupramolecularAssembly"
@@ -307,15 +318,45 @@ class _SandboxASTExtractor:
 
     def _validate_import_from(self, node: ast.ImportFrom) -> None:
         mod = node.module or ""
-        if mod not in ALLOWED_IMPORT_MODULES:
-            raise SandboxSecurityError(
-                f"Line {node.lineno}: Import from '{mod}' is forbidden in sandbox."
-            )
-        for alias in node.names:
-            if alias.name.startswith("_"):
-                raise SandboxSecurityError(
-                    f"Line {node.lineno}: Importing private symbol '{alias.name}' is forbidden."
+        if mod in ALLOWED_IMPORT_MODULES:
+            for alias in node.names:
+                if alias.name.startswith("_"):
+                    raise SandboxSecurityError(
+                        f"Line {node.lineno}: Importing private symbol '{alias.name}' is forbidden."
+                    )
+            return
+
+        if mod in ALLOWED_LIB_MODULES:
+            lib_file = Path(__file__).resolve().parent.parent / "lib" / ALLOWED_LIB_MODULES[mod]
+            if not lib_file.is_file():
+                raise SandboxValidationError(
+                    f"Line {node.lineno}: Preset library file for '{mod}' not found."
                 )
+            sub_extractor = _SandboxASTExtractor()
+            sub_extractor._parse_module_definitions(
+                lib_file.read_text(encoding="utf-8"), source_label=str(lib_file)
+            )
+            for alias in node.names:
+                orig_name = alias.name
+                bind_name = alias.asname or orig_name
+                if orig_name == "*" or orig_name.startswith("_") or bind_name.startswith("_"):
+                    raise SandboxSecurityError(
+                        f"Line {node.lineno}: Wildcard or private import '{orig_name}' from '{mod}' is forbidden."
+                    )
+                _check_attr_name_allowed(bind_name, node.lineno)
+                if orig_name in sub_extractor.classes:
+                    self.classes[bind_name] = sub_extractor.classes[orig_name]
+                elif orig_name in sub_extractor.constants:
+                    self.constants[bind_name] = sub_extractor.constants[orig_name]
+                else:
+                    raise SandboxValidationError(
+                        f"Line {node.lineno}: Symbol '{orig_name}' not found in preset module '{mod}'."
+                    )
+            return
+
+        raise SandboxSecurityError(
+            f"Line {node.lineno}: Import from '{mod}' is forbidden in sandbox."
+        )
 
     def _handle_module_assign(self, node: ast.Assign) -> None:
         if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):

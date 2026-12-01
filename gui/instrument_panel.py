@@ -150,11 +150,23 @@ class InstrumentPanel(QWidget):
 
     def update_aliquot_list(self, aliquots: List[Dict[str, Any]], select_id: str = "") -> None:
         prev_id = select_id or self.current_aliquot_id()
+        self._aliquot_meta: Dict[str, Dict[str, Any]] = {}
         self.aliquot_combo.blockSignals(True)
         self.aliquot_combo.clear()
         for item in aliquots:
             aid = item["aliquot_id"]
-            status_tag = "ACTIVE" if item["status"] == "ACTIVE" else "RUINED"
+            self._aliquot_meta[aid] = item
+            st = item["status"]
+            if st == "TESTBED_PASSED":
+                status_tag = "LOCKED: PASS"
+            elif st == "TESTBED_FAILED":
+                status_tag = "LOCKED: FAIL"
+            elif st == "LOCKED_IN_TESTBED":
+                status_tag = "LOCKED"
+            elif st == "ACTIVE":
+                status_tag = "ACTIVE"
+            else:
+                status_tag = "RUINED"
             label = f"{aid}  [{status_tag}]  {item['assembly_name']}"
             self.aliquot_combo.addItem(label, aid)
 
@@ -166,10 +178,26 @@ class InstrumentPanel(QWidget):
             self.aliquot_combo.setCurrentIndex(0)
 
         self.aliquot_combo.blockSignals(False)
+        self._update_instrument_lock_state()
         if self.aliquot_combo.count() > 0:
             self.aliquot_selected.emit(self.current_aliquot_id())
 
+    def _update_instrument_lock_state(self) -> None:
+        aid = self.current_aliquot_id()
+        meta = getattr(self, "_aliquot_meta", {}).get(aid, {})
+        locked = bool(meta.get("locked_in_testbed", False))
+        for btn in (
+            self.btn_dls,
+            self.btn_cd,
+            self.btn_dsf,
+            self.btn_activity,
+            self.btn_gcms,
+            self.btn_gamma,
+        ):
+            btn.setEnabled(not locked)
+
     def _on_aliquot_changed(self, _: int) -> None:
+        self._update_instrument_lock_state()
         aid = self.current_aliquot_id()
         if aid:
             self.aliquot_selected.emit(aid)

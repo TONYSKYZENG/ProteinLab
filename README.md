@@ -48,9 +48,28 @@ ProteinLab/
 │   ├── __init__.py
 │   ├── scenario_hydrolysis.py  # 关卡一：吉赫兹电脉冲辅助电氧水解与仿生放氧催化剂
 │   └── scenario_pp_fusion.py   # 关卡二：太赫兹锁相双级镊诱导飞米级 p-p 聚变压力测试
+├── lib/                        # 系统预设真实生化与蛋白结构库（支持 GUI 直选与沙盒安全 import）
+│   ├── __init__.py
+│   ├── amino_acids.py          # 20 种天然氨基酸理化数据库与序列构建常量
+│   ├── peptides.py             # 经典真实多肽模体（GCN4 / Zif268 锌指 / EF-Hand / 红氧还蛋白）
+│   ├── hemoglobin.py           # 人类血红蛋白 HbA (alpha/beta 全长序列 + 双 Heme-b FeN4)
+│   └── photosystem.py          # 光系统 II 放氧复合物 (D1/CP43 + Mn4CaO5) 与光系统 I (PsaC + 2x[4Fe-4S])
+├── doc/                        # 中文教程与参考文档
+│   ├── 01_biochemistry_fundamentals.md  # 基本生化与金属蛋白常识
+│   ├── 02_coding_guide.md               # 声明式 Python 建模与 AST 沙盒编程指南
+│   ├── 03_instruments_and_diagnostics.md # 模拟仪器判读与盲测调试手册
+│   └── 04_preset_library_reference.md   # lib/ 预设生物分子库参考手册
+├── testbed/                    # Testbed 验收子系统（锁闭执行、并行激励、模糊/全匹配判定、可视化编辑器）
+│   ├── __init__.py
+│   ├── molecules.py            # 预设与用户自定义分子统一模型与精确/模糊相似度计算
+│   ├── runtime.py              # 执行器 (含 parallel)、判定器 (True/False) 与引擎 PASS/FAIL 信号回传
+│   ├── loader.py               # 扫描 testbed/presets/ 与 usr/testbed/ 普通 Python 测试床
+│   ├── visual_editor.py        # PyQt5 拖框可视化 Testbed 编辑器（实时生成 Python 代码）
+│   └── presets/                # 内置预设 Testbed（电氧水解耐久、双场辐照耐受、p-p 聚变验收）
 ├── tests/
-│   └── test_engine_and_gui.py  # 核心引擎、AST 沙盒、仪器与 PyQt5 端到端测试
-└── usr/                        # 用户自定义 Python 设计类目录（被 .gitignore 忽略）
+│   ├── test_engine_and_gui.py  # 核心引擎、AST 沙盒、仪器、lib 预设与 PyQt5 端到端测试
+│   └── test_testbed.py         # Testbed 锁闭、并行执行、模糊/精确判定、可视化编辑器与一键测试验收集
+└── usr/                        # 用户自定义设计类与 usr/testbed/ 目录（被 .gitignore 忽略）
 ```
 
 ---

@@ -61,17 +61,25 @@ class InstrumentSuite:
         """Synthesize and purify a batch split into independent sample tubes."""
         return self._engine.synthesize_and_fold(assembly_config, num_aliquots=num_aliquots)
 
+    def _require_operable_aliquot(self, aliquot_id: str, instrument_name: str):
+        alq = self._engine._get_aliquot(aliquot_id)
+        if alq.locked_in_testbed:
+            raise InstrumentOperationError(
+                f"Aliquot '{aliquot_id}' is locked inside a Testbed — external protein operations ({instrument_name}) are prohibited."
+            )
+        if alq.status == "RUINED":
+            raise InstrumentOperationError(
+                f"Aliquot '{aliquot_id}' is RUINED and cannot be measured by {instrument_name}."
+            )
+        return alq
+
     # ------------------------------------------------------------------
     # 1. Dynamic Light Scattering (DLS) — Non-Destructive
     # ------------------------------------------------------------------
 
     def run_dls(self, aliquot_id: str) -> InstrumentReading:
         """Measure hydrodynamic radius distribution (nm) and PDI (non-destructive)."""
-        alq = self._engine._get_aliquot(aliquot_id)
-        if alq.status == "RUINED":
-            raise InstrumentOperationError(
-                f"Aliquot '{aliquot_id}' is RUINED and cannot be measured by DLS."
-            )
+        alq = self._require_operable_aliquot(aliquot_id, "DLS")
 
         # Tiny physical equilibration time during DLS scan (+1 ns)
         self._engine.sim_time_fs += 1.0e6
@@ -154,11 +162,7 @@ class InstrumentSuite:
 
     def run_cd_spectroscopy(self, aliquot_id: str) -> InstrumentReading:
         """Measure far-UV CD ellipticity (190-260 nm), non-destructive."""
-        alq = self._engine._get_aliquot(aliquot_id)
-        if alq.status == "RUINED":
-            raise InstrumentOperationError(
-                f"Aliquot '{aliquot_id}' is RUINED and cannot be scanned by CD."
-            )
+        alq = self._require_operable_aliquot(aliquot_id, "CD")
 
         self._engine.sim_time_fs += 1.0e6
         st = alq._state
@@ -241,11 +245,7 @@ class InstrumentSuite:
 
     def run_dsf_melt(self, aliquot_id: str) -> InstrumentReading:
         """Thermal melt 25-95 C to measure apparent Tm. DESTROYS THE ALIQUOT!"""
-        alq = self._engine._get_aliquot(aliquot_id)
-        if alq.status == "RUINED":
-            raise InstrumentOperationError(
-                f"Aliquot '{aliquot_id}' is already RUINED and cannot undergo DSF melt."
-            )
+        alq = self._require_operable_aliquot(aliquot_id, "DSF")
 
         # Thermal ramp takes significant physical time (+10 ns virtual clock)
         self._engine.sim_time_fs += 1.0e7
@@ -340,11 +340,7 @@ class InstrumentSuite:
         Harsh assay conditions (extreme T, pH, or excessive substrate load)
         can irreversibly inactivate the sample mid-run!
         """
-        alq = self._engine._get_aliquot(aliquot_id)
-        if alq.status == "RUINED":
-            raise InstrumentOperationError(
-                f"Aliquot '{aliquot_id}' is RUINED and cannot run an activity assay."
-            )
+        alq = self._require_operable_aliquot(aliquot_id, "Activity Assay")
 
         self._engine.sim_time_fs += 5.0e6  # +5 ns
         st = alq._state
@@ -435,11 +431,7 @@ class InstrumentSuite:
 
     def run_gas_chromatography_ms(self, aliquot_id: str) -> InstrumentReading:
         """Detect O2 / H2 evolution rates and 2H (deuterium) isotopic abundance anomaly."""
-        alq = self._engine._get_aliquot(aliquot_id)
-        if alq.status == "RUINED":
-            raise InstrumentOperationError(
-                f"Aliquot '{aliquot_id}' is RUINED and has no active headspace gas output."
-            )
+        alq = self._require_operable_aliquot(aliquot_id, "GC-MS")
 
         self._engine.sim_time_fs += 2.0e6
         st = alq._state
@@ -510,11 +502,7 @@ class InstrumentSuite:
 
     def run_gamma_spectrometer(self, aliquot_id: str) -> InstrumentReading:
         """Monitor 511 keV positron-annihilation photopeak & micro-calorimetric power."""
-        alq = self._engine._get_aliquot(aliquot_id)
-        if alq.status == "RUINED":
-            raise InstrumentOperationError(
-                f"Aliquot '{aliquot_id}' is RUINED and unavailable for HPGe counting."
-            )
+        alq = self._require_operable_aliquot(aliquot_id, "Gamma-HPGe")
 
         self._engine.sim_time_fs += 2.0e6
         st = alq._state
