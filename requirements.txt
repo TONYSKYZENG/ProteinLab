@@ -1,0 +1,24 @@
+# ProteinLab — 蛋白质与超分子工程不可逆物理仿真引擎依赖清单
+# 推荐环境：Python 3.10+ (已在 macOS arm64 / Python 3.14 venv 实测通过)
+# 安装命令：pip install -r requirements.txt
+
+# 1. 核心科学计算与结构引擎（全元素周期表支持：Os/Ir/W/Gd/Lu/Th/U 等）
+numpy>=1.26.0
+scipy>=1.12.0
+ase>=3.23.0
+biopython>=1.83
+
+# 2. 半经验量子化学与外场电子结构（GFN2-xTB）
+# 说明：引擎内置轻量降级兼容——若局部环境缺少 tblite 或遇到超重锕系元素 (Z > 86, 如 Th/U)，
+# 将自动与 SciPy 相对论 Stark 极化哈密顿代理无缝协同，保证零报错运行。
+tblite>=0.3.0
+# 可选高精度量子化学扩展（若本地无预编译 wheel 可注释跳过）：
+pyscf>=2.5.0
+
+# 3. 含时量子动力学与飞米级隧穿求解器（Lindblad 主方程 mesolve）
+# 说明：引擎内置轻量解析降级兼容，但完整压力测试强烈建议保留 qutip。
+qutip>=5.0.0
+
+# 4. 桌面可视化前端（严格锁定 PyQt5 + matplotlib FigureCanvasQTAgg，禁用 PyQt6）
+PyQt5>=5.15.10
+matplotlib>=3.8.0

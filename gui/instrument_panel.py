@@ -1,0 +1,304 @@
+"""Right panel: Simulated laboratory & nuclear instruments, live 2D plots, and structured log."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.figure import Figure
+from PyQt5.QtCore import pyqtSignal
+from PyQt5.QtGui import QFont
+from PyQt5.QtWidgets import (
+    QComboBox,
+    QDoubleSpinBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.instruments import InstrumentReading
+
+
+class InstrumentPanel(QWidget):
+    """Right column widget: aliquot selector, 6 instrument buttons, live chart, and log."""
+
+    aliquot_selected = pyqtSignal(str)
+    run_dls_requested = pyqtSignal(str)
+    run_cd_requested = pyqtSignal(str)
+    run_dsf_requested = pyqtSignal(str)
+    run_activity_requested = pyqtSignal(str, float, float, float)
+    run_gcms_requested = pyqtSignal(str)
+    run_gamma_requested = pyqtSignal(str)
+
+    def __init__(self, parent: QWidget = None) -> None:
+        super().__init__(parent)
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(8)
+
+        header = QLabel("模拟科研仪器台 · Laboratory & Nuclear Probes")
+        header.setObjectName("PanelHeader")
+        layout.addWidget(header)
+
+        # Aliquot selector row
+        tube_row = QHBoxLayout()
+        tube_row.addWidget(QLabel("样品管 (Aliquot):"))
+        self.aliquot_combo = QComboBox()
+        self.aliquot_combo.currentIndexChanged.connect(self._on_aliquot_changed)
+        tube_row.addWidget(self.aliquot_combo, stretch=1)
+        layout.addLayout(tube_row)
+
+        # Instrument button grid
+        btn_frame = QFrame()
+        btn_frame.setObjectName("ActionBar")
+        grid = QGridLayout(btn_frame)
+        grid.setContentsMargins(8, 8, 8, 8)
+        grid.setSpacing(6)
+
+        self.btn_dls = QPushButton("运行 DLS (动态光散射)")
+        self.btn_dls.setObjectName("InstrumentButton")
+        self.btn_dls.clicked.connect(lambda: self._emit_simple(self.run_dls_requested))
+
+        self.btn_cd = QPushButton("运行圆二色谱 CD")
+        self.btn_cd.setObjectName("InstrumentButton")
+        self.btn_cd.clicked.connect(lambda: self._emit_simple(self.run_cd_requested))
+
+        self.btn_dsf = QPushButton("运行 DSF 熔解曲线 (销毁样品!)")
+        self.btn_dsf.setObjectName("DestructiveButton")
+        self.btn_dsf.setToolTip("不可逆破坏性热变性扫描 (25-95°C)，调用后该样品管永久报废！")
+        self.btn_dsf.clicked.connect(lambda: self._emit_simple(self.run_dsf_requested))
+
+        self.btn_activity = QPushButton("测定催化/酶活动力学")
+        self.btn_activity.setObjectName("InstrumentButton")
+        self.btn_activity.setToolTip("高负载或过激温压/pH条件会在测定过程中导致不可逆失活")
+        self.btn_activity.clicked.connect(self._on_activity_clicked)
+
+        self.btn_gcms = QPushButton("运行 GC-MS 质谱 (O₂/H₂/²H)")
+        self.btn_gcms.setObjectName("NuclearButton")
+        self.btn_gcms.clicked.connect(lambda: self._emit_simple(self.run_gcms_requested))
+
+        self.btn_gamma = QPushButton("运行伽马能谱仪 (511 keV)")
+        self.btn_gamma.setObjectName("NuclearButton")
+        self.btn_gamma.clicked.connect(lambda: self._emit_simple(self.run_gamma_requested))
+
+        grid.addWidget(self.btn_dls, 0, 0)
+        grid.addWidget(self.btn_cd, 0, 1)
+        grid.addWidget(self.btn_dsf, 1, 0)
+        grid.addWidget(self.btn_activity, 1, 1)
+        grid.addWidget(self.btn_gcms, 2, 0)
+        grid.addWidget(self.btn_gamma, 2, 1)
+        layout.addWidget(btn_frame)
+
+        # Compact activity assay condition controls
+        cond_row = QHBoxLayout()
+        cond_row.addWidget(QLabel("动力学条件:"))
+        self.spin_conc = QDoubleSpinBox()
+        self.spin_conc.setRange(0.5, 200.0)
+        self.spin_conc.setValue(15.0)
+        self.spin_conc.setSuffix(" mM")
+        self.spin_conc.setPrefix("[S] ")
+
+        self.spin_temp = QDoubleSpinBox()
+        self.spin_temp.setRange(4.0, 95.0)
+        self.spin_temp.setValue(25.0)
+        self.spin_temp.setSuffix(" °C")
+        self.spin_temp.setPrefix("T ")
+
+        self.spin_ph = QDoubleSpinBox()
+        self.spin_ph.setRange(1.0, 13.0)
+        self.spin_ph.setSingleStep(0.2)
+        self.spin_ph.setValue(7.4)
+        self.spin_ph.setPrefix("pH ")
+
+        cond_row.addWidget(self.spin_conc)
+        cond_row.addWidget(self.spin_temp)
+        cond_row.addWidget(self.spin_ph)
+        layout.addLayout(cond_row)
+
+        # Embedded 2D matplotlib chart canvas
+        self.figure = Figure(figsize=(5.6, 3.8), dpi=100, facecolor="#0b111b")
+        self.canvas = FigureCanvas(self.figure)
+        self.ax = self.figure.add_subplot(111, facecolor="#0f172a")
+        layout.addWidget(self.canvas, stretch=3)
+
+        # Structured log output console
+        log_header = QLabel("仪器测量反馈日志 (Structured Telemetry Log)")
+        log_header.setObjectName("MutedHint")
+        layout.addWidget(log_header)
+
+        self.log_box = QTextEdit()
+        self.log_box.setReadOnly(True)
+        font = QFont("Menlo", 10)
+        font.setStyleHint(QFont.Monospace)
+        self.log_box.setFont(font)
+        self.log_box.setMinimumHeight(135)
+        layout.addWidget(self.log_box, stretch=2)
+
+        self._render_empty_plot()
+
+    def current_aliquot_id(self) -> str:
+        data = self.aliquot_combo.currentData()
+        return str(data) if data else ""
+
+    def update_aliquot_list(self, aliquots: List[Dict[str, Any]], select_id: str = "") -> None:
+        prev_id = select_id or self.current_aliquot_id()
+        self.aliquot_combo.blockSignals(True)
+        self.aliquot_combo.clear()
+        for item in aliquots:
+            aid = item["aliquot_id"]
+            status_tag = "ACTIVE" if item["status"] == "ACTIVE" else "RUINED"
+            label = f"{aid}  [{status_tag}]  {item['assembly_name']}"
+            self.aliquot_combo.addItem(label, aid)
+
+        if prev_id:
+            idx = self.aliquot_combo.findData(prev_id)
+            if idx >= 0:
+                self.aliquot_combo.setCurrentIndex(idx)
+        elif self.aliquot_combo.count() > 0:
+            self.aliquot_combo.setCurrentIndex(0)
+
+        self.aliquot_combo.blockSignals(False)
+        if self.aliquot_combo.count() > 0:
+            self.aliquot_selected.emit(self.current_aliquot_id())
+
+    def _on_aliquot_changed(self, _: int) -> None:
+        aid = self.current_aliquot_id()
+        if aid:
+            self.aliquot_selected.emit(aid)
+
+    def _emit_simple(self, signal) -> None:
+        aid = self.current_aliquot_id()
+        if aid:
+            signal.emit(aid)
+        else:
+            self.append_log("⚠ 请先在左侧合成一批样品管 (Synthesize & Fold)，再运行仪器测量。", level="warn")
+
+    def _on_activity_clicked(self) -> None:
+        aid = self.current_aliquot_id()
+        if aid:
+            self.run_activity_requested.emit(
+                aid,
+                float(self.spin_conc.value()),
+                float(self.spin_temp.value()),
+                float(self.spin_ph.value()),
+            )
+        else:
+            self.append_log("⚠ 请先合成样品管，再运行催化动力学测定。", level="warn")
+
+    def _render_empty_plot(self) -> None:
+        self.figure.clear()
+        self.ax = self.figure.add_subplot(111, facecolor="#0f172a")
+        self.ax.set_title("仪器读数曲线区 (点击上方按钮开始测量)", color="#cbd5e1", fontsize=10)
+        self.ax.tick_params(colors="#64748b", labelsize=8)
+        for spine in self.ax.spines.values():
+            spine.set_color("#334155")
+        self.ax.grid(True, color="#1e293b", linestyle="--", alpha=0.7)
+        self.figure.tight_layout()
+        self.canvas.draw_idle()
+
+    def display_reading(self, reading: InstrumentReading) -> None:
+        """Plot a noisy laboratory/nuclear reading and log structured metrics."""
+        self.figure.clear()
+        self.ax = self.figure.add_subplot(111, facecolor="#0f172a")
+
+        palette = {
+            "DLS": "#38bdf8",
+            "CD": "#a78bfa",
+            "DSF": "#fb923c",
+            "Activity": "#34d399",
+            "GC-MS": "#2dd4bf",
+            "Gamma-HPGe": "#facc15",
+        }
+        color = palette.get(reading.instrument_name, "#38bdf8")
+
+        if reading.plot_kind == "stem":
+            self.ax.bar(
+                reading.x_data,
+                reading.y_data,
+                width=0.65,
+                color=color,
+                edgecolor="#0b111b",
+                alpha=0.88,
+            )
+        else:
+            self.ax.plot(reading.x_data, reading.y_data, color=color, lw=1.8, label=reading.instrument_name)
+            if reading.instrument_name in ("DLS", "Gamma-HPGe"):
+                self.ax.fill_between(reading.x_data, 0, reading.y_data, color=color, alpha=0.16)
+
+        if reading.x_scale == "log":
+            self.ax.set_xscale("log")
+
+        # Secondary derivative curve for DSF melting
+        if reading.secondary_y_data is not None:
+            ax2 = self.ax.twinx()
+            ax2.plot(
+                reading.x_data,
+                reading.secondary_y_data,
+                color="#f43f5e",
+                lw=1.3,
+                ls="--",
+                alpha=0.85,
+                label="dF/dT",
+            )
+            ax2.set_ylabel(reading.secondary_y_label, color="#fda4af", fontsize=8)
+            ax2.tick_params(axis="y", colors="#fda4af", labelsize=8)
+            for spine in ax2.spines.values():
+                spine.set_color("#334155")
+
+        # Reference vertical lines for key spectral landmarks
+        if reading.instrument_name == "Gamma-HPGe":
+            self.ax.axvline(511.0, color="#ef4444", ls=":", lw=1.2, alpha=0.85)
+        elif reading.instrument_name == "CD":
+            self.ax.axhline(0.0, color="#475569", ls="-", lw=0.9)
+            self.ax.axvline(208.0, color="#475569", ls=":", lw=0.9)
+            self.ax.axvline(222.0, color="#475569", ls=":", lw=0.9)
+
+        for ann in reading.annotations:
+            self.ax.annotate(
+                ann["text"],
+                xy=(ann["x"], ann["y"]),
+                xytext=(6, 10),
+                textcoords="offset points",
+                color="#f8fafc",
+                fontsize=8,
+                fontweight="bold",
+                arrowprops={"arrowstyle": "->", "color": "#94a3b8", "lw": 0.9},
+            )
+
+        self.ax.set_title(reading.title, color="#f1f5f9", fontsize=10, fontweight="bold", pad=8)
+        self.ax.set_xlabel(reading.x_label, color="#cbd5e1", fontsize=8.5)
+        self.ax.set_ylabel(reading.y_label, color="#cbd5e1", fontsize=8.5)
+        self.ax.tick_params(colors="#94a3b8", labelsize=8)
+        for spine in self.ax.spines.values():
+            spine.set_color("#334155")
+        self.ax.grid(True, color="#1e293b", linestyle="--", alpha=0.65)
+        self.figure.tight_layout()
+        self.canvas.draw_idle()
+
+        level = "warn" if reading.aliquot_status_after == "RUINED" else "info"
+        self.append_log(reading.log_message, level=level)
+
+    def append_log(self, message: str, level: str = "info") -> None:
+        colors = {
+            "info": "#e2e8f0",
+            "ok": "#34d399",
+            "warn": "#fbbf24",
+            "error": "#f87171",
+        }
+        c = colors.get(level, "#e2e8f0")
+        self.log_box.append(f'<span style="color:{c};">{message}</span>')
+        sb = self.log_box.verticalScrollBar()
+        sb.setValue(sb.maximum())
+
+    def clear_display(self) -> None:
+        self.aliquot_combo.clear()
+        self._render_empty_plot()
+        self.log_box.clear()
