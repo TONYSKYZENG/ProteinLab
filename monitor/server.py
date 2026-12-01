@@ -8,6 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
+from localization import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, i18n
+
 
 class GodMonitorServer:
     """Serves the God-View Monitor Web UI and `/api/god_state` + `/api/god_control`."""
@@ -40,6 +42,17 @@ class GodMonitorServer:
 
             def do_GET(self) -> None:
                 path = self.path.split("?", 1)[0]
+                if path == "/api/i18n":
+                    self._send_json(
+                        200,
+                        {
+                            "lang": i18n.get_language(),
+                            "supported": list(SUPPORTED_LANGUAGES),
+                            "names": LANGUAGE_DISPLAY_NAMES,
+                            "strings": i18n.get_all_strings(),
+                        },
+                    )
+                    return
                 if path == "/api/god_state":
                     self._send_json(200, server_ref.runner.get_god_state())
                     return
@@ -61,6 +74,14 @@ class GodMonitorServer:
                 path = self.path.split("?", 1)[0]
                 length = int(self.headers.get("Content-Length", "0") or 0)
                 raw = self.rfile.read(length).decode("utf-8", errors="ignore") if length > 0 else "{}"
+                if path == "/api/language":
+                    try:
+                        req = json.loads(raw)
+                        new_lang = i18n.set_language(str(req.get("lang", "zh_CN")))
+                        self._send_json(200, {"ok": True, "lang": new_lang, "strings": i18n.get_all_strings(new_lang)})
+                    except Exception as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
                 if path == "/api/god_control":
                     try:
                         req = json.loads(raw)

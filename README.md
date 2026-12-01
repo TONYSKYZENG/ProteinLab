@@ -94,6 +94,11 @@ ProteinLab/
 │   ├── __init__.py
 │   ├── server.py               # HTTP 上帝视角监控服务器（默认 8081 端口）
 │   └── static/index.html       # 全样品管真值矩阵与 NetAPI 遥测面板
+├── localization/               # 中英双语本地化子包（全 UI 实时同步切换）
+│   ├── __init__.py
+│   ├── zh_CN.py                # 简体中文字段表
+│   ├── en_US.py                # 英文字段表
+│   └── manager.py              # 线程安全 LocalizationManager 同步中枢
 ├── tests/
 │   ├── test_engine_and_gui.py  # 核心引擎、AST 沙盒、仪器、lib 预设与 PyQt5 端到端测试
 │   ├── test_testbed.py         # Testbed 锁闭、并行执行、模糊/精确判定、可视化编辑器与一键测试验收集

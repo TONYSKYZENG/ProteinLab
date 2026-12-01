@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 
 from core.molecules import list_known_molecules
 from lib import list_lib_presets
+from localization import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, i18n
 from scenarios import SCENARIOS
 
 
@@ -45,6 +46,17 @@ class WebUIServer:
 
             def do_GET(self) -> None:
                 path = self.path.split("?", 1)[0]
+                if path == "/api/i18n":
+                    self._send_json(
+                        200,
+                        {
+                            "lang": i18n.get_language(),
+                            "supported": list(SUPPORTED_LANGUAGES),
+                            "names": LANGUAGE_DISPLAY_NAMES,
+                            "strings": i18n.get_all_strings(),
+                        },
+                    )
+                    return
                 if path == "/api/state":
                     state = server_ref.runner.get_interactive_state()
                     state["last_chart"] = server_ref._last_chart
@@ -83,6 +95,14 @@ class WebUIServer:
                 path = self.path.split("?", 1)[0]
                 length = int(self.headers.get("Content-Length", "0") or 0)
                 raw = self.rfile.read(length).decode("utf-8", errors="ignore") if length > 0 else "{}"
+                if path == "/api/language":
+                    try:
+                        req = json.loads(raw)
+                        new_lang = i18n.set_language(str(req.get("lang", "zh_CN")))
+                        self._send_json(200, {"ok": True, "lang": new_lang, "strings": i18n.get_all_strings(new_lang)})
+                    except Exception as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
                 if path == "/api/call":
                     try:
                         req = json.loads(raw)

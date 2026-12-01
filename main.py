@@ -28,8 +28,17 @@ def _parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--tcp-port", type=int, default=8191, help="NetAPI TCP port (default: 8191)")
     parser.add_argument("--udp-port", type=int, default=8192, help="NetAPI UDP Beacon/API port (default: 8192)")
     parser.add_argument("--mode", default="user", choices=["user", "privileged"], help="Initial NetAPI mode")
-    parser.add_argument("--task", default="", help="Optional initial Task key/filename to load at startup")
-    return parser.parse_args(argv)
+    parser.add_argument("--task", default="", help="Optional initial Task path/key/filename to load at startup")
+    parser.add_argument(
+        "task_positional",
+        nargs="?",
+        default="",
+        help="Optional positional Task .py path, filename, or key (e.g. `python main.py my_task.py`)",
+    )
+    args = parser.parse_args(argv)
+    if not args.task and args.task_positional:
+        args.task = args.task_positional
+    return args
 
 
 def run_headless(args: argparse.Namespace) -> int:
@@ -95,8 +104,13 @@ def run_gui(args: argparse.Namespace) -> int:
     app.setApplicationName("ProteinLab")
 
     window = ProteinLabMainWindow()
-    if args.task and window.net_api_server is not None:
-        window.net_api_server.controller.load_task(args.task)
+    if args.task:
+        if window.net_api_server is not None:
+            window.net_api_server.controller.load_task(args.task)
+        else:
+            from net_api.controller import ProteinLabAPIController
+
+            ProteinLabAPIController(main_window=window).load_task(args.task)
     window.show()
     return app.exec_()
 

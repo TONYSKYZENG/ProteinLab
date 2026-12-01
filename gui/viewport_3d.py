@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+import math
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+from ase.data import atomic_masses, atomic_numbers, covalent_radii
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
+from mpl_toolkits.mplot3d import proj3d
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QCheckBox,
@@ -19,6 +22,8 @@ from PyQt5.QtWidgets import (
 )
 
 from core.physics_engine import VisualSnapshot
+from lib.amino_acids import AMINO_ACIDS
+from localization import i18n
 
 # Periodic table visual styling for heavy catalytic & actinide clusters
 ELEMENT_COLORS: Dict[str, str] = {
@@ -86,8 +91,13 @@ class Viewport3DPanel(QWidget):
     def __init__(self, parent: QWidget = None) -> None:
         super().__init__(parent)
         self._show_labels = True
+        self._zoom_factor = 1.0
         self._last_snapshot: Optional[VisualSnapshot] = None
         self._last_title: str = "等待投料合成 (Awaiting Synthesis)"
+        self._pickable_atoms: List[Dict[str, Any]] = []
+        self._pickable_bonds: List[Dict[str, Any]] = []
+        self._selected_pick: Optional[Dict[str, Any]] = None
+        self._press_xy: Optional[Tuple[float, float]] = None
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -107,7 +117,7 @@ class Viewport3DPanel(QWidget):
         self.clock_label.setObjectName("ClockBadge")
         self.budget_label = QLabel("剩余批次: 5/5 | 可用样品管: 0")
         self.budget_label.setObjectName("BudgetBadge")
-        self.debug_checkbox = QCheckBox("Debug 真值透视")
+        self.debug_checkbox = QCheckBox(i18n.t("debug_chk"))
         self.debug_checkbox.setChecked(False)
         self.debug_checkbox.toggled.connect(self._on_debug_toggled)
 
@@ -148,17 +158,28 @@ class Viewport3DPanel(QWidget):
         # Embedded matplotlib 3D canvas
         self.figure = Figure(figsize=(6.4, 5.8), dpi=100, facecolor="#0b111b")
         self.canvas = FigureCanvas(self.figure)
+        self.canvas.setFocusPolicy(Qt.StrongFocus)
         self.ax = self.figure.add_subplot(111, projection="3d", facecolor="#0b111b")
+        self.canvas.mpl_connect("scroll_event", self._on_scroll_zoom)
+        self.canvas.mpl_connect("button_press_event", self._on_mouse_press)
+        self.canvas.mpl_connect("button_release_event", self._on_mouse_release)
         layout.addWidget(self.canvas, stretch=1)
+
+        # Atom / Chemical Bond detail inspector card
+        self.selection_info_label = QLabel(i18n.t("pick_hint"))
+        self.selection_info_label.setWordWrap(True)
+        self.selection_info_label.setObjectName("ScenarioBrief")
+        self.selection_info_label.setMinimumHeight(46)
+        layout.addWidget(self.selection_info_label)
 
         # Bottom 3D view controls
         ctrl_row = QHBoxLayout()
-        self.mode_badge = QLabel("3D 空间构象视口 · 拖拽旋转 / 滚轮缩放")
+        self.mode_badge = QLabel(i18n.t("view_hint"))
         self.mode_badge.setObjectName("MutedHint")
-        self.btn_toggle_labels = QPushButton("切换原子标签")
+        self.btn_toggle_labels = QPushButton(i18n.t("toggle_labels_btn"))
         self.btn_toggle_labels.setObjectName("SecondaryButton")
         self.btn_toggle_labels.clicked.connect(self._toggle_labels)
-        self.btn_reset_view = QPushButton("重置视角")
+        self.btn_reset_view = QPushButton(i18n.t("reset_view_btn"))
         self.btn_reset_view.setObjectName("SecondaryButton")
         self.btn_reset_view.clicked.connect(self._reset_camera)
         ctrl_row.addWidget(self.mode_badge)
@@ -169,6 +190,20 @@ class Viewport3DPanel(QWidget):
 
         self._render_empty_scene()
 
+    def retranslate_ui(self) -> None:
+        self.debug_checkbox.setText(i18n.t("debug_chk"))
+        self.mode_badge.setText(i18n.t("view_hint"))
+        self.btn_toggle_labels.setText(i18n.t("toggle_labels_btn"))
+        self.btn_reset_view.setText(i18n.t("reset_view_btn"))
+        if self._selected_pick is None:
+            self.selection_info_label.setText(i18n.t("pick_hint"))
+        else:
+            self._display_pick_info(self._selected_pick)
+        if self._last_snapshot is None:
+            self._render_empty_scene()
+        else:
+            self.render_snapshot(self._last_snapshot, self._last_title)
+
     def _on_debug_toggled(self, checked: bool) -> None:
         self.debug_panel.setVisible(checked)
         self.debug_toggled.emit(checked)
@@ -178,9 +213,174 @@ class Viewport3DPanel(QWidget):
         if self._last_snapshot is not None:
             self.render_snapshot(self._last_snapshot, self._last_title)
 
-    def _reset_camera(self) -> None:
-        self.ax.view_init(elev=22, azim=-55)
+    def _on_scroll_zoom(self, event) -> None:
+        """Zoom 3D camera smoothly in/out around current axis center on mouse wheel scroll."""
+        if event.inaxes != self.ax:
+            return
+        step = getattr(event, "step", 0)
+        if step > 0 or event.button == "up":
+            scale = 0.88
+        elif step < 0 or event.button == "down":
+            scale = 1.13
+        else:
+            return
+
+        new_zoom = float(np.clip(self._zoom_factor * scale, 0.15, 4.5))
+        eff_scale = new_zoom / max(1e-6, self._zoom_factor)
+        self._zoom_factor = new_zoom
+
+        for getter, setter in (
+            (self.ax.get_xlim3d, self.ax.set_xlim3d),
+            (self.ax.get_ylim3d, self.ax.set_ylim3d),
+            (self.ax.get_zlim3d, self.ax.set_zlim3d),
+        ):
+            lo, hi = getter()
+            mid = 0.5 * (lo + hi)
+            half = 0.5 * (hi - lo) * eff_scale
+            setter(mid - half, mid + half)
+
         self.canvas.draw_idle()
+
+    # ------------------------------------------------------------------
+    # 3D Atom & Chemical Bond Click Picking
+    # ------------------------------------------------------------------
+
+    def _on_mouse_press(self, event) -> None:
+        if event.button == 1 and event.x is not None and event.y is not None:
+            self._press_xy = (float(event.x), float(event.y))
+
+    def _on_mouse_release(self, event) -> None:
+        if event.button != 1 or self._press_xy is None or event.x is None or event.y is None:
+            self._press_xy = None
+            return
+        dx = float(event.x) - self._press_xy[0]
+        dy = float(event.y) - self._press_xy[1]
+        self._press_xy = None
+        # Ignore drag-rotation gestures (> 5 px movement)
+        if math.hypot(dx, dy) > 5.0:
+            return
+        if event.inaxes != self.ax or (not self._pickable_atoms and not self._pickable_bonds):
+            return
+        self.pick_at_pixel(float(event.x), float(event.y))
+
+    def _project_point_to_pixel(self, pos: Tuple[float, float, float]) -> Tuple[float, float]:
+        x2, y2, _ = proj3d.proj_transform(pos[0], pos[1], pos[2], self.ax.get_proj())
+        px, py = self.ax.transData.transform((x2, y2))
+        return float(px), float(py)
+
+    @staticmethod
+    def _point_to_segment_dist(
+        px: float, py: float, ax: float, ay: float, bx: float, by: float
+    ) -> float:
+        vx, vy = bx - ax, by - ay
+        wx, wy = px - ax, py - ay
+        seg_len2 = vx * vx + vy * vy
+        if seg_len2 < 1e-6:
+            return math.hypot(wx, wy)
+        t = max(0.0, min(1.0, (wx * vx + wy * vy) / seg_len2))
+        proj_x = ax + t * vx
+        proj_y = ay + t * vy
+        return math.hypot(px - proj_x, py - proj_y)
+
+    def pick_at_pixel(self, px: float, py: float) -> Optional[Dict[str, Any]]:
+        """Find nearest 3D atom or chemical bond at canvas pixel `(px, py)` and show details."""
+        best_atom: Optional[Tuple[float, Dict[str, Any]]] = None
+        for atom in self._pickable_atoms:
+            ax, ay = self._project_point_to_pixel(atom["pos"])
+            d = math.hypot(px - ax, py - ay)
+            if d <= 16.0 and (best_atom is None or d < best_atom[0]):
+                best_atom = (d, atom)
+
+        best_bond: Optional[Tuple[float, Dict[str, Any]]] = None
+        for bond in self._pickable_bonds:
+            ax, ay = self._project_point_to_pixel(bond["p1"])
+            bx, by = self._project_point_to_pixel(bond["p2"])
+            d = self._point_to_segment_dist(px, py, ax, ay, bx, by)
+            if d <= 11.0 and (best_bond is None or d < best_bond[0]):
+                best_bond = (d, bond)
+
+        chosen: Optional[Dict[str, Any]] = None
+        if best_atom is not None and (best_bond is None or best_atom[0] <= best_bond[0] + 4.0):
+            chosen = best_atom[1]
+        elif best_bond is not None:
+            chosen = best_bond[1]
+
+        self._selected_pick = chosen
+        self._display_pick_info(chosen)
+        if self._last_snapshot is not None:
+            self.render_snapshot(self._last_snapshot, self._last_title)
+        return chosen
+
+    def _display_pick_info(self, pick: Optional[Dict[str, Any]]) -> None:
+        if pick is None:
+            self.selection_info_label.setText(i18n.t("pick_none"))
+            return
+        is_en = i18n.get_language() == "en_US"
+        if pick["kind"] == "atom":
+            sym = pick["element"]
+            z = atomic_numbers.get(sym, 0)
+            mass = round(float(atomic_masses[z]), 3) if z else 0.0
+            cov_r = round(float(covalent_radii[z]), 3) if z else 0.0
+            p = pick["pos"]
+            pos_str = f"({p[0]:.2f}, {p[1]:.2f}, {p[2]:.2f}) Å"
+            if pick["group"] == "cluster":
+                if is_en:
+                    txt = (
+                        f"[Atom] {sym} (Z={z}, Mass={mass} Da, r_cov={cov_r} Å) | "
+                        f"Cluster: {pick['owner']} (Stage {pick['stage']}, {pick['geometry']}) | Pos: {pos_str}"
+                    )
+                else:
+                    txt = (
+                        f"[原子] {sym} (原子序数 Z={z}, 质量={mass} Da, 共价半径={cov_r} Å) | "
+                        f"所属金属簇: {pick['owner']} (第{pick['stage']}级, {pick['geometry']}) | 坐标: {pos_str}"
+                    )
+            elif pick["group"] == "water":
+                if is_en:
+                    txt = f"[Substrate Atom] {sym} (Z={z}, Mass={mass} Da) | Molecule: H2O ({pick['label']}) | Pos: {pos_str}"
+                else:
+                    txt = f"[底物原子] {sym} (Z={z}, 质量={mass} Da) | 所属分子: H2O ({pick['label']}) | 坐标: {pos_str}"
+            else:
+                aa = pick.get("aa", "?")
+                aa_info = AMINO_ACIDS.get(aa, {})
+                aa_name = aa_info.get("name_en" if is_en else "name_zh", aa)
+                aa3 = aa_info.get("code3", aa)
+                if is_en:
+                    txt = (
+                        f"[Backbone Residue] {aa3} ({aa}, {aa_name}) #{pick['res_idx']} | "
+                        f"Domain: {pick['owner']} ({pick['role']}) | Pos: {pos_str}"
+                    )
+                else:
+                    txt = (
+                        f"[多肽骨架残基] {aa3} ({aa}, {aa_name}) 第{pick['res_idx']}位 | "
+                        f"结构域: {pick['owner']} ({pick['role']}) | 坐标: {pos_str}"
+                    )
+            self.selection_info_label.setText(txt)
+        else:
+            # Bond details
+            d_val = pick["length"]
+            eq_val = pick["eq_length"]
+            if is_en:
+                txt = (
+                    f"[Chemical Bond] {pick['bond_type']} | {pick['pair']} | "
+                    f"Length: {d_val:.3f} Å (Ref/CovSum: {eq_val:.3f} Å) | Owner: {pick['owner']}"
+                )
+            else:
+                txt = (
+                    f"[化学键] {pick['bond_type']} | {pick['pair']} | "
+                    f"键长: {d_val:.3f} Å (参考/共价和: {eq_val:.3f} Å) | 所属: {pick['owner']}"
+                )
+            self.selection_info_label.setText(txt)
+
+    def _reset_camera(self) -> None:
+        self._zoom_factor = 1.0
+        self.ax.view_init(elev=22, azim=-55)
+        if self._last_snapshot is not None:
+            self.render_snapshot(self._last_snapshot, self._last_title)
+        else:
+            self.ax.set_xlim(-12, 12)
+            self.ax.set_ylim(-12, 12)
+            self.ax.set_zlim(-12, 12)
+            self.canvas.draw_idle()
 
     def update_status_bar(
         self,
@@ -190,10 +390,10 @@ class Viewport3DPanel(QWidget):
         available_aliquots: int,
     ) -> None:
         self.clock_label.setText(
-            f"物理时钟: {format_sim_time(sim_time_fs)}  [PAUSED ON THOUGHT]"
+            f"{i18n.t('clock_prefix')} {format_sim_time(sim_time_fs)}  {i18n.t('clock_paused_thought')}"
         )
         self.budget_label.setText(
-            f"剩余批次: {remaining_batches}/{max_batches} | 可用样品管: {available_aliquots}"
+            i18n.t("budget_fmt", rem=remaining_batches, max=max_batches, avail=available_aliquots)
         )
 
     def update_debug_ground_truth(self, gt: Optional[Dict[str, Any]]) -> None:
@@ -245,7 +445,7 @@ class Viewport3DPanel(QWidget):
 
     def _render_empty_scene(self) -> None:
         self.ax.clear()
-        self._style_3d_axes("ProteinLab 3D 构象视口 — 点击左侧 [解析并投料合成] 启动仿真")
+        self._style_3d_axes(i18n.t("empty_3d_title"))
         self.ax.set_xlim(-12, 12)
         self.ax.set_ylim(-12, 12)
         self.ax.set_zlim(-12, 12)
@@ -264,15 +464,17 @@ class Viewport3DPanel(QWidget):
 
         self._last_snapshot = snapshot
         self._last_title = title
+        self._pickable_atoms = []
+        self._pickable_bonds = []
         self.ax.clear()
 
         mode = snapshot.visual_mode
         mode_banners = {
-            "folded": ("正常折叠 / 活性构象", "#10b981"),
-            "aggregated": ("[警告] 不可逆团聚沉淀 (PRECIPITATED)", "#ef4444"),
-            "oxidized": ("[警告] 不可逆氧化解体 (O* OXIDIZED)", "#f59e0b"),
-            "carbonized": ("[辐射] 不可逆辐射碳化崩解 (CARBONIZED)", "#f43f5e"),
-            "ruined": ("[销毁] 样品已销毁变性 (RUINED)", "#94a3b8"),
+            "folded": (i18n.t("mode_folded"), "#10b981"),
+            "aggregated": (i18n.t("mode_aggregated"), "#ef4444"),
+            "oxidized": (i18n.t("mode_oxidized"), "#f59e0b"),
+            "carbonized": (i18n.t("mode_carbonized"), "#f43f5e"),
+            "ruined": (i18n.t("mode_ruined"), "#94a3b8"),
         }
         banner_text, banner_color = mode_banners.get(mode, ("3D 构象", "#e2e8f0"))
         self._style_3d_axes(f"{title}  |  {banner_text}")
@@ -329,6 +531,37 @@ class Viewport3DPanel(QWidget):
                     c=line_color, s=18, alpha=0.75
                 )
 
+            seq = dom.get("sequence", "")
+            for r_i, pt in enumerate(coords):
+                aa = seq[r_i] if r_i < len(seq) else "?"
+                self._pickable_atoms.append(
+                    {
+                        "kind": "atom",
+                        "group": "backbone",
+                        "element": "C",
+                        "aa": aa,
+                        "res_idx": r_i + 1,
+                        "owner": dom["name"],
+                        "role": dom["role"],
+                        "pos": (float(pt[0]), float(pt[1]), float(pt[2])),
+                    }
+                )
+                if r_i + 1 < len(coords):
+                    pt2 = coords[r_i + 1]
+                    blen = float(np.linalg.norm(pt2 - pt))
+                    self._pickable_bonds.append(
+                        {
+                            "kind": "bond",
+                            "bond_type": "Peptide Backbone (Cα-Cα)",
+                            "pair": f"{seq[r_i] if r_i < len(seq) else '?'}{r_i+1} — {seq[r_i+1] if r_i+1 < len(seq) else '?'}{r_i+2}",
+                            "owner": dom["name"],
+                            "length": blen,
+                            "eq_length": 3.8,
+                            "p1": (float(pt[0]), float(pt[1]), float(pt[2])),
+                            "p2": (float(pt2[0]), float(pt2[1]), float(pt2[2])),
+                        }
+                    )
+
             # Thio (S) and Calcification (Ca) reinforcement markers
             if mode == "folded":
                 thio = dom["thio_coords"]
@@ -370,8 +603,23 @@ class Viewport3DPanel(QWidget):
                         ls="-" if cl["stage"] == 1 else "--",
                         alpha=0.78,
                     )
+                    s1, s2 = cl["elements"][i], cl["elements"][j]
+                    r1 = float(covalent_radii[atomic_numbers.get(s1, 6)])
+                    r2 = float(covalent_radii[atomic_numbers.get(s2, 6)])
+                    self._pickable_bonds.append(
+                        {
+                            "kind": "bond",
+                            "bond_type": "Metal Cluster Coordination",
+                            "pair": f"{s1}#{i+1} — {s2}#{j+1}",
+                            "owner": cl["name"],
+                            "length": float(np.linalg.norm(coords[j] - coords[i])),
+                            "eq_length": r1 + r2,
+                            "p1": (float(coords[i, 0]), float(coords[i, 1]), float(coords[i, 2])),
+                            "p2": (float(coords[j, 0]), float(coords[j, 1]), float(coords[j, 2])),
+                        }
+                    )
 
-            for sym, pos in zip(cl["elements"], coords):
+            for idx_a, (sym, pos) in enumerate(zip(cl["elements"], coords)):
                 c = (
                     "#991b1b" if mode == "aggregated"
                     else "#111827" if mode == "carbonized"
@@ -381,6 +629,17 @@ class Viewport3DPanel(QWidget):
                 self.ax.scatter(
                     [pos[0]], [pos[1]], [pos[2]],
                     c=c, s=165 if cl["stage"] == 2 else 140, edgecolors=edge, linewidths=1.1, zorder=8
+                )
+                self._pickable_atoms.append(
+                    {
+                        "kind": "atom",
+                        "group": "cluster",
+                        "element": sym,
+                        "owner": cl["name"],
+                        "stage": cl["stage"],
+                        "geometry": cl["geometry"],
+                        "pos": (float(pos[0]), float(pos[1]), float(pos[2])),
+                    }
                 )
                 if self._show_labels:
                     self.ax.text(
@@ -397,6 +656,29 @@ class Viewport3DPanel(QWidget):
             self.ax.plot([wc[0, 0], wc[2, 0]], [wc[0, 1], wc[2, 1]], [wc[0, 2], wc[2, 2]], color="#e2e8f0", lw=1.6)
             self.ax.scatter([wc[0, 0]], [wc[0, 1]], [wc[0, 2]], c="#ef4444", s=65, zorder=9)
             self.ax.scatter(wc[1:, 0], wc[1:, 1], wc[1:, 2], c="#f8fafc", s=38, zorder=9)
+            for w_idx, (w_sym, w_lbl) in enumerate((("O", "O-center"), ("H", "H1"), ("H", "H2"))):
+                self._pickable_atoms.append(
+                    {
+                        "kind": "atom",
+                        "group": "water",
+                        "element": w_sym,
+                        "label": w_lbl,
+                        "pos": (float(wc[w_idx, 0]), float(wc[w_idx, 1]), float(wc[w_idx, 2])),
+                    }
+                )
+            for h_i in (1, 2):
+                self._pickable_bonds.append(
+                    {
+                        "kind": "bond",
+                        "bond_type": "Substrate O-H Covalent Bond",
+                        "pair": f"O — H{h_i}",
+                        "owner": "H2O Substrate",
+                        "length": float(np.linalg.norm(wc[h_i] - wc[0])),
+                        "eq_length": 0.96,
+                        "p1": (float(wc[0, 0]), float(wc[0, 1]), float(wc[0, 2])),
+                        "p2": (float(wc[h_i, 0]), float(wc[h_i, 1]), float(wc[h_i, 2])),
+                    }
+                )
 
             # 511 keV gamma / fusion focal glow
             if snapshot.gamma_flash_intensity > 0.12:
@@ -421,14 +703,23 @@ class Viewport3DPanel(QWidget):
             # Dramatic red 511 keV gamma burst spikes in carbonized debris
             self.ax.scatter([0.0], [0.0], [1.0], c="#ef4444", s=340, marker="*", alpha=0.85, zorder=10)
 
-        # Auto-scale cube cleanly around all coordinates
+        # Auto-scale cube cleanly around all coordinates, preserving user wheel zoom
         if all_pts:
             stacked = np.vstack(all_pts)
             center = np.mean(stacked, axis=0)
-            span = max(10.0, float(np.max(np.ptp(stacked, axis=0))) * 0.62)
+            span = max(10.0, float(np.max(np.ptp(stacked, axis=0))) * 0.62) * self._zoom_factor
             self.ax.set_xlim(center[0] - span, center[0] + span)
             self.ax.set_ylim(center[1] - span, center[1] + span)
             self.ax.set_zlim(center[2] - span, center[2] + span)
+
+        # Highlight selected atom or chemical bond
+        if self._selected_pick is not None:
+            if self._selected_pick["kind"] == "atom":
+                sp = self._selected_pick["pos"]
+                self.ax.scatter([sp[0]], [sp[1]], [sp[2]], c="none", s=340, edgecolors="#fde047", linewidths=2.4, zorder=12)
+            elif self._selected_pick["kind"] == "bond":
+                p1, p2 = self._selected_pick["p1"], self._selected_pick["p2"]
+                self.ax.plot([p1[0], p2[0]], [p1[1], p2[1]], [p1[2], p2[2]], color="#fde047", lw=4.2, zorder=12)
 
         self.ax.view_init(elev=elev, azim=azim)
         self.canvas.draw_idle()

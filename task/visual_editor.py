@@ -46,6 +46,7 @@ from PyQt5.QtWidgets import (
 
 from core.molecules import list_known_molecules
 from gui.code_editor import PythonSyntaxHighlighter
+from localization import i18n
 from task.loader import save_usr_task
 from testbed.loader import scan_testbeds
 
@@ -498,7 +499,7 @@ class TaskVisualEditorDialog(QDialog):
 
     def __init__(self, parent: QWidget = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("ProteinLab · Task 任务可视化拖框编辑器")
+        self.setWindowTitle(i18n.t("task_editor_title"))
         self.resize(1400, 840)
         self._blocks: List[TaskBlockItem] = []
         self._arrows: List[QGraphicsPathItem] = []
@@ -507,6 +508,24 @@ class TaskVisualEditorDialog(QDialog):
 
         self._build_ui()
         self._load_default_task_flow()
+        i18n.subscribe(self._on_i18n_changed)
+
+    def _on_i18n_changed(self, _lang: str) -> None:
+        self.retranslate_ui()
+
+    def retranslate_ui(self) -> None:
+        self.setWindowTitle(i18n.t("task_editor_title"))
+        self.hdr_lbl.setText(i18n.t("task_editor_banner"))
+        self.btn_auto_layout.setText(i18n.t("ed_auto_layout"))
+        self.btn_delete.setText(i18n.t("ed_delete_block"))
+        self.btn_clear.setText(i18n.t("ed_clear_canvas"))
+        self.btn_reset_demo.setText(i18n.t("ed_reset_demo"))
+        self.btn_save_usr.setText(i18n.t("ed_save_usr_task"))
+        self.btn_export.setText(i18n.t("ed_export_py"))
+
+    def closeEvent(self, event) -> None:
+        i18n.unsubscribe(self._on_i18n_changed)
+        super().closeEvent(event)
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -514,18 +533,18 @@ class TaskVisualEditorDialog(QDialog):
         root.setSpacing(8)
 
         top_bar = QHBoxLayout()
-        hdr = QLabel("Task 任务可视化编辑器 · 拖框编排 [物料约束] -> [初始环境状态] -> [多周期 Testbed 验收]")
-        hdr.setStyleSheet("color: #38bdf8; font-weight: bold; font-size: 13px;")
-        top_bar.addWidget(hdr)
+        self.hdr_lbl = QLabel(i18n.t("task_editor_banner"))
+        self.hdr_lbl.setStyleSheet("color: #38bdf8; font-weight: bold; font-size: 13px;")
+        top_bar.addWidget(self.hdr_lbl)
         top_bar.addStretch()
 
-        self.btn_auto_layout = QPushButton("自动排版")
+        self.btn_auto_layout = QPushButton(i18n.t("ed_auto_layout"))
         self.btn_auto_layout.clicked.connect(self._auto_layout)
-        self.btn_delete = QPushButton("删除选中框")
+        self.btn_delete = QPushButton(i18n.t("ed_delete_block"))
         self.btn_delete.clicked.connect(self._delete_selected)
-        self.btn_clear = QPushButton("清空画布")
+        self.btn_clear = QPushButton(i18n.t("ed_clear_canvas"))
         self.btn_clear.clicked.connect(self._clear_all)
-        self.btn_reset_demo = QPushButton("重置示例任务")
+        self.btn_reset_demo = QPushButton(i18n.t("ed_reset_demo"))
         self.btn_reset_demo.clicked.connect(self._load_default_task_flow)
         for b in (self.btn_auto_layout, self.btn_delete, self.btn_clear, self.btn_reset_demo):
             top_bar.addWidget(b)
@@ -620,10 +639,10 @@ class TaskVisualEditorDialog(QDialog):
         rl.addWidget(self.code_preview, stretch=3)
 
         save_row = QHBoxLayout()
-        self.btn_save_usr = QPushButton("保存到 usr/task/ (立即生效)")
+        self.btn_save_usr = QPushButton(i18n.t("ed_save_usr_task"))
         self.btn_save_usr.setObjectName("PrimaryButton")
         self.btn_save_usr.clicked.connect(self._on_save_usr)
-        self.btn_export = QPushButton("导出为 .py 文件...")
+        self.btn_export = QPushButton(i18n.t("ed_export_py"))
         self.btn_export.clicked.connect(self._on_export)
         save_row.addWidget(self.btn_save_usr)
         save_row.addWidget(self.btn_export)

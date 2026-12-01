@@ -84,6 +84,10 @@ def test_headless_webui_and_god_monitor() -> None:
         ui_state = _http_get_json(f"{web_base}/api/state")
         assert len(ui_state["aliquots"]) == 5
         assert ui_state["snapshot_3d"] is not None and len(ui_state["snapshot_3d"]["clusters"]) == 1
+        assert "element_meta" in ui_state["snapshot_3d"]["clusters"][0]
+        assert len(ui_state["snapshot_3d"]["domains"][0]["sequence"]) > 0
+        assert "pickAtomOrBond" in web_html
+        assert "godView3d" in mon_html
 
         # 3) God-View Monitor sees ALL hidden ground-truth variables even in user mode!
         god_state = _http_get_json(f"{mon_base}/api/god_state")

@@ -105,6 +105,10 @@
       <span id="taskStatusLabel" style="color:#fbbf24;font-weight:600">当前模式: 自由探索</span>
       <span style="margin-left:auto" class="badge badge-clock" id="clockBadge">物理时钟: 0.0 fs</span>
       <span class="badge badge-budget" id="budgetBadge">剩余批次: 5/5 | 样品管: 0</span>
+      <select id="langSelect" onchange="changeLanguage(this.value)">
+        <option value="zh_CN">中文 (简体)</option>
+        <option value="en_US">English</option>
+      </select>
     </div>
     <div class="bar-row">
       <strong style="color:#c4b5fd">Testbed 验收:</strong>
@@ -135,9 +139,10 @@
 
     <!-- Middle Column: 3D Viewport -->
     <div class="col">
-      <div class="col-hdr">3D 空间构象视口 · 拖拽旋转 / 滚轮缩放</div>
+      <div class="col-hdr">3D 空间构象视口 · 拖拽旋转 / 滚轮缩放 / 单击原子或化学键</div>
       <div id="viewModeBanner" class="brief">等待投料合成 (Awaiting Synthesis)</div>
-      <canvas id="view3d" width="560" height="440"></canvas>
+      <canvas id="view3d" width="560" height="400"></canvas>
+      <div class="brief" id="pickInfoBox" style="min-height:38px;color:#fde68a">提示: 单击 3D 视口中的任意原子或化学键，可在此查看详细信息。</div>
       <div class="brief" id="snapSummary">图例: 蓝/绿/紫=多肽骨架 | 黄菱=硫代位点 | 白三角=钙化位点 | 彩色球=金属/锕系簇</div>
     </div>
 
@@ -211,9 +216,53 @@
     let templatesMap = {};
     let currentState = null;
     let rotX = 0.45, rotY = -0.65, zoom = 14.0;
-    let dragging = false, lastX = 0, lastY = 0;
+    let dragging = false, lastX = 0, lastY = 0, downX = 0, downY = 0;
+    let pickableAtoms = [], pickableBonds = [], selectedPick = null;
+
+    let currentLang = 'zh_CN';
+    let i18nStrings = {};
+
+    async function syncI18n(langHint = null) {
+      const r = await fetch('/api/i18n');
+      const d = await r.json();
+      currentLang = d.lang;
+      i18nStrings = d.strings || {};
+      document.getElementById('langSelect').value = currentLang;
+      applyI18nStrings();
+    }
+
+    async function changeLanguage(lang) {
+      const r = await fetch('/api/language', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lang })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        currentLang = d.lang;
+        i18nStrings = d.strings || {};
+        applyI18nStrings();
+      }
+    }
+
+    function t(key, fallback) {
+      return i18nStrings[key] || fallback || key;
+    }
+
+    function applyI18nStrings() {
+      document.title = t('webui_title', document.title);
+      const colHdrs = document.querySelectorAll('.col-hdr');
+      if (colHdrs[0]) colHdrs[0].textContent = t('code_header');
+      if (colHdrs[1]) colHdrs[1].textContent = t('view_hint');
+      if (colHdrs[2]) colHdrs[2].textContent = t('inst_header');
+      const tabBtns = document.querySelectorAll('.tab-btn');
+      if (tabBtns[0]) tabBtns[0].textContent = t('tab_instruments');
+      if (tabBtns[1]) tabBtns[1].textContent = t('tab_free_env');
+      if (tabBtns[2]) tabBtns[2].textContent = t('tab_cycle_summary');
+    }
 
     async function init() {
+      await syncI18n();
       const r = await fetch('/api/catalog');
       catalog = await r.json();
 
@@ -356,6 +405,9 @@
       const r = await fetch('/api/state');
       const st = await r.json();
       currentState = st;
+      if (st.lang && st.lang !== currentLang) {
+        await syncI18n(st.lang);
+      }
 
       document.getElementById('clockBadge').textContent = `物理时钟: ${fmtClock(st.status.sim_time_fs)}`;
       document.getElementById('budgetBadge').textContent =
@@ -405,8 +457,18 @@
 
     function setup3DCanvas() {
       const c = document.getElementById('view3d');
-      c.addEventListener('mousedown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
-      window.addEventListener('mouseup', () => dragging = false);
+      c.addEventListener('mousedown', e => {
+        dragging = true; lastX = e.clientX; lastY = e.clientY; downX = e.clientX; downY = e.clientY;
+      });
+      window.addEventListener('mouseup', e => {
+        if (dragging && Math.hypot(e.clientX - downX, e.clientY - downY) <= 5) {
+          const rect = c.getBoundingClientRect();
+          const px = (e.clientX - rect.left) * (c.width / rect.width);
+          const py = (e.clientY - rect.top) * (c.height / rect.height);
+          if (px >= 0 && px <= c.width && py >= 0 && py <= c.height) pickAtomOrBond(px, py);
+        }
+        dragging = false;
+      });
       window.addEventListener('mousemove', e => {
         if (!dragging) return;
         rotY += (e.clientX - lastX) * 0.01;
@@ -419,6 +481,33 @@
         zoom = Math.max(5, Math.min(40, zoom - e.deltaY * 0.01));
         if (currentState) draw3D(currentState.snapshot_3d);
       });
+    }
+
+    function distPointToSeg(px, py, ax, ay, bx, by) {
+      const vx = bx - ax, vy = by - ay, wx = px - ax, wy = py - ay;
+      const len2 = vx * vx + vy * vy;
+      if (len2 < 1e-6) return Math.hypot(wx, wy);
+      const t = Math.max(0, Math.min(1, (wx * vx + wy * vy) / len2));
+      return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+    }
+
+    function pickAtomOrBond(px, py) {
+      let bestAtom = null, bestBond = null;
+      pickableAtoms.forEach(a => {
+        const d = Math.hypot(px - a.sx, py - a.sy);
+        if (d <= 16 && (!bestAtom || d < bestAtom.d)) bestAtom = { d, item: a };
+      });
+      pickableBonds.forEach(b => {
+        const d = distPointToSeg(px, py, b.sx1, b.sy1, b.sx2, b.sy2);
+        if (d <= 11 && (!bestBond || d < bestBond.d)) bestBond = { d, item: b };
+      });
+      if (bestAtom && (!bestBond || bestAtom.d <= bestBond.d + 4)) selectedPick = bestAtom.item;
+      else if (bestBond) selectedPick = bestBond.item;
+      else selectedPick = null;
+
+      const box = document.getElementById('pickInfoBox');
+      box.textContent = selectedPick ? selectedPick.info : t('pick_none', '未选中任何原子或化学键。');
+      if (currentState) draw3D(currentState.snapshot_3d);
     }
 
     function project3D(pt, cx, cy) {
@@ -450,6 +539,9 @@
       };
       banner.textContent = modeMap[snap.visual_mode] || snap.visual_mode;
       const cx = c.width / 2, cy = c.height / 2;
+      pickableAtoms = [];
+      pickableBonds = [];
+      const dist3 = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]);
 
       // Domains
       (snap.domains || []).forEach(dom => {
@@ -461,6 +553,24 @@
         ctx.beginPath();
         pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]));
         ctx.stroke();
+
+        const seq = dom.sequence || '';
+        dom.coords.forEach((wPt, idx) => {
+          const aa = seq[idx] || '?';
+          const sp = pts[idx];
+          pickableAtoms.push({
+            kind: 'atom', id: `dom:${dom.name}:${idx+1}`, sx: sp[0], sy: sp[1],
+            info: `[骨架残基] ${aa} #${idx+1} | 结构域: ${dom.name} (${dom.role}) | 坐标: (${wPt[0]}, ${wPt[1]}, ${wPt[2]}) Å`
+          });
+          if (idx + 1 < dom.coords.length) {
+            const wPt2 = dom.coords[idx + 1], sp2 = pts[idx + 1];
+            const blen = dist3(wPt, wPt2).toFixed(3);
+            pickableBonds.push({
+              kind: 'bond', id: `dombond:${dom.name}:${idx+1}`, sx1: sp[0], sy1: sp[1], sx2: sp2[0], sy2: sp2[1],
+              info: `[化学键] Peptide Backbone (Cα-Cα) | ${aa}${idx+1}—${seq[idx+1]||'?'}${idx+2} | 键长: ${blen} Å | ${dom.name}`
+            });
+          }
+        });
 
         ctx.fillStyle = '#facc15';
         (dom.thio || []).forEach(t => { const p = project3D(t, cx, cy); ctx.fillRect(p[0]-3, p[1]-3, 6, 6); });
@@ -476,6 +586,14 @@
         for (let i = 0; i < pts.length; i++) {
           for (let j = i + 1; j < pts.length; j++) {
             ctx.beginPath(); ctx.moveTo(pts[i][0], pts[i][1]); ctx.lineTo(pts[j][0], pts[j][1]); ctx.stroke();
+            const m1 = (cl.element_meta && cl.element_meta[i]) || { symbol: cl.elements[i], r_cov: 1.2 };
+            const m2 = (cl.element_meta && cl.element_meta[j]) || { symbol: cl.elements[j], r_cov: 1.2 };
+            const blen = dist3(cl.coords[i], cl.coords[j]).toFixed(3);
+            const eq = (m1.r_cov + m2.r_cov).toFixed(3);
+            pickableBonds.push({
+              kind: 'bond', id: `clbond:${cl.name}:${i}-${j}`, sx1: pts[i][0], sy1: pts[i][1], sx2: pts[j][0], sy2: pts[j][1],
+              info: `[化学键] Metal Coordination | ${m1.symbol}#${i+1}—${m2.symbol}#${j+1} | 键长: ${blen} Å (共价和: ${eq} Å) | ${cl.name}`
+            });
           }
         }
         pts.forEach((p, idx) => {
@@ -484,8 +602,50 @@
           ctx.fill(); ctx.strokeStyle = '#f8fafc'; ctx.stroke();
           ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 10px sans-serif';
           ctx.fillText(cl.elements[idx] || '', p[0] + 8, p[1] + 3);
+
+          const meta = (cl.element_meta && cl.element_meta[idx]) || { symbol: cl.elements[idx], z: '?', mass: '?', r_cov: '?' };
+          const wPt = cl.coords[idx];
+          pickableAtoms.push({
+            kind: 'atom', id: `cl:${cl.name}:${idx+1}`, sx: p[0], sy: p[1],
+            info: `[金属原子] ${meta.symbol} (Z=${meta.z}, 质量=${meta.mass} Da, 共价半径=${meta.r_cov} Å) | ${cl.name} (Stage ${cl.stage}, ${cl.geometry || ''}) | 坐标: (${wPt[0]}, ${wPt[1]}, ${wPt[2]}) Å`
+          });
         });
       });
+
+      // Substrate H2O
+      if (snap.water && snap.water.length === 3 && snap.visual_mode === 'folded') {
+        const wPts = snap.water.map(p => project3D(p, cx, cy));
+        ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.6;
+        [1, 2].forEach(hi => {
+          ctx.beginPath(); ctx.moveTo(wPts[0][0], wPts[0][1]); ctx.lineTo(wPts[hi][0], wPts[hi][1]); ctx.stroke();
+          pickableBonds.push({
+            kind: 'bond', id: `water_oh_${hi}`, sx1: wPts[0][0], sy1: wPts[0][1], sx2: wPts[hi][0], sy2: wPts[hi][1],
+            info: `[化学键] Substrate O-H Covalent Bond | O—H${hi} | 键长: ${dist3(snap.water[0], snap.water[hi]).toFixed(3)} Å (参考: 0.960 Å)`
+          });
+        });
+        [['O', '#ef4444'], ['H1', '#f8fafc'], ['H2', '#f8fafc']].forEach((info, idx) => {
+          ctx.beginPath(); ctx.arc(wPts[idx][0], wPts[idx][1], idx === 0 ? 5 : 3.5, 0, Math.PI * 2);
+          ctx.fillStyle = info[1]; ctx.fill();
+          const wPt = snap.water[idx];
+          pickableAtoms.push({
+            kind: 'atom', id: `water_${idx}`, sx: wPts[idx][0], sy: wPts[idx][1],
+            info: `[底物原子] ${info[0]} (H2O) | 坐标: (${wPt[0]}, ${wPt[1]}, ${wPt[2]}) Å`
+          });
+        });
+      }
+
+      // Highlight selected atom or bond
+      if (selectedPick) {
+        const hit = [...pickableAtoms, ...pickableBonds].find(x => x.id === selectedPick.id);
+        if (hit) {
+          ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3;
+          if (hit.kind === 'atom') {
+            ctx.beginPath(); ctx.arc(hit.sx, hit.sy, 11, 0, Math.PI * 2); ctx.stroke();
+          } else {
+            ctx.beginPath(); ctx.moveTo(hit.sx1, hit.sy1); ctx.lineTo(hit.sx2, hit.sy2); ctx.stroke();
+          }
+        }
+      }
     }
 
     init();

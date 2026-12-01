@@ -1599,6 +1599,7 @@ class ProteinPhysicsEngine:
                     "name": d["name"],
                     "role": d["role"],
                     "ss_type": d["ss_type"],
+                    "sequence": d.get("sequence", ""),
                     "coords": coords,
                     "thio_coords": thio,
                     "calc_coords": calc,

@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import (
 
 from core.instruments import InstrumentReading
 from core.molecules import list_known_molecules
+from localization import i18n
 
 
 class InstrumentPanel(QWidget):
@@ -56,13 +57,14 @@ class InstrumentPanel(QWidget):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(6)
 
-        header = QLabel("实验操控与仪器台 · Probes & Free-Interaction Lab Ops")
-        header.setObjectName("PanelHeader")
-        layout.addWidget(header)
+        self.header = QLabel(i18n.t("inst_header"))
+        self.header.setObjectName("PanelHeader")
+        layout.addWidget(self.header)
 
         # Aliquot selector row
         tube_row = QHBoxLayout()
-        tube_row.addWidget(QLabel("样品管 (Aliquot):"))
+        self.aliquot_label = QLabel(i18n.t("aliquot_label"))
+        tube_row.addWidget(self.aliquot_label)
         self.aliquot_combo = QComboBox()
         self.aliquot_combo.currentIndexChanged.connect(self._on_aliquot_changed)
         tube_row.addWidget(self.aliquot_combo, stretch=1)
@@ -80,29 +82,29 @@ class InstrumentPanel(QWidget):
         grid = QGridLayout()
         grid.setSpacing(6)
 
-        self.btn_dls = QPushButton("运行 DLS (动态光散射)")
+        self.btn_dls = QPushButton(i18n.t("btn_dls"))
         self.btn_dls.setObjectName("InstrumentButton")
         self.btn_dls.clicked.connect(lambda: self._emit_simple(self.run_dls_requested))
 
-        self.btn_cd = QPushButton("运行圆二色谱 CD")
+        self.btn_cd = QPushButton(i18n.t("btn_cd"))
         self.btn_cd.setObjectName("InstrumentButton")
         self.btn_cd.clicked.connect(lambda: self._emit_simple(self.run_cd_requested))
 
-        self.btn_dsf = QPushButton("运行 DSF 熔解曲线 (销毁样品!)")
+        self.btn_dsf = QPushButton(i18n.t("btn_dsf"))
         self.btn_dsf.setObjectName("DestructiveButton")
         self.btn_dsf.setToolTip("不可逆破坏性热变性扫描 (25-95°C)，调用后该样品管永久报废！")
         self.btn_dsf.clicked.connect(lambda: self._emit_simple(self.run_dsf_requested))
 
-        self.btn_activity = QPushButton("测定催化/酶活动力学")
+        self.btn_activity = QPushButton(i18n.t("btn_activity"))
         self.btn_activity.setObjectName("InstrumentButton")
         self.btn_activity.setToolTip("高负载或过激温压/pH条件会在测定过程中导致不可逆失活")
         self.btn_activity.clicked.connect(self._on_activity_clicked)
 
-        self.btn_gcms = QPushButton("运行 GC-MS 质谱 (O₂/H₂/²H)")
+        self.btn_gcms = QPushButton(i18n.t("btn_gcms"))
         self.btn_gcms.setObjectName("NuclearButton")
         self.btn_gcms.clicked.connect(lambda: self._emit_simple(self.run_gcms_requested))
 
-        self.btn_gamma = QPushButton("运行伽马能谱仪 (511 keV)")
+        self.btn_gamma = QPushButton(i18n.t("btn_gamma"))
         self.btn_gamma.setObjectName("NuclearButton")
         self.btn_gamma.clicked.connect(lambda: self._emit_simple(self.run_gamma_requested))
 
@@ -115,7 +117,8 @@ class InstrumentPanel(QWidget):
         inst_layout.addLayout(grid)
 
         cond_row = QHBoxLayout()
-        cond_row.addWidget(QLabel("动力学条件:"))
+        self.cond_label = QLabel(i18n.t("kinetics_cond_label"))
+        cond_row.addWidget(self.cond_label)
         self.spin_conc = QDoubleSpinBox()
         self.spin_conc.setRange(0.5, 200.0)
         self.spin_conc.setValue(15.0)
@@ -138,7 +141,7 @@ class InstrumentPanel(QWidget):
         cond_row.addWidget(self.spin_temp)
         cond_row.addWidget(self.spin_ph)
         inst_layout.addLayout(cond_row)
-        self.control_tabs.addTab(inst_tab, "仪器测量")
+        self.control_tabs.addTab(inst_tab, i18n.t("tab_instruments"))
 
         # --- Tab 2: Free-Interaction Environment Ops (Unified Core Lab Ops) ---
         env_tab = QWidget()
@@ -226,7 +229,7 @@ class InstrumentPanel(QWidget):
         row_src.addWidget(self.btn_env_delay)
         env_layout.addLayout(row_src)
 
-        self.control_tabs.addTab(env_tab, "自由环境操控")
+        self.control_tabs.addTab(env_tab, i18n.t("tab_free_env"))
 
         # --- Tab 3: Collected Multi-Cycle Task Results ---
         cyc_tab = QWidget()
@@ -237,7 +240,7 @@ class InstrumentPanel(QWidget):
         self.cycle_report_box.setFont(QFont("Menlo", 10))
         self.cycle_report_box.setPlaceholderText("加载任务并执行各周期 Testbed 后，这里会汇总每轮成败与产物明细。")
         cyc_layout.addWidget(self.cycle_report_box)
-        self.control_tabs.addTab(cyc_tab, "多周期汇总")
+        self.control_tabs.addTab(cyc_tab, i18n.t("tab_cycle_summary"))
 
         layout.addWidget(self.control_tabs)
 
@@ -245,12 +248,13 @@ class InstrumentPanel(QWidget):
         self.figure = Figure(figsize=(5.6, 3.3), dpi=100, facecolor="#0b111b")
         self.canvas = FigureCanvas(self.figure)
         self.ax = self.figure.add_subplot(111, facecolor="#0f172a")
+        self.canvas.mpl_connect("scroll_event", self._on_2d_scroll_zoom)
         layout.addWidget(self.canvas, stretch=3)
 
         # Structured log output console
-        log_header = QLabel("仪器与任务运行日志 (Structured Telemetry Log)")
-        log_header.setObjectName("MutedHint")
-        layout.addWidget(log_header)
+        self.log_header = QLabel(i18n.t("log_header"))
+        self.log_header.setObjectName("MutedHint")
+        layout.addWidget(self.log_header)
 
         self.log_box = QTextEdit()
         self.log_box.setReadOnly(True)
@@ -261,6 +265,48 @@ class InstrumentPanel(QWidget):
         layout.addWidget(self.log_box, stretch=2)
 
         self._render_empty_plot()
+
+    def retranslate_ui(self) -> None:
+        self.header.setText(i18n.t("inst_header"))
+        self.aliquot_label.setText(i18n.t("aliquot_label"))
+        self.control_tabs.setTabText(0, i18n.t("tab_instruments"))
+        self.control_tabs.setTabText(1, i18n.t("tab_free_env"))
+        self.control_tabs.setTabText(2, i18n.t("tab_cycle_summary"))
+        self.btn_dls.setText(i18n.t("btn_dls"))
+        self.btn_cd.setText(i18n.t("btn_cd"))
+        self.btn_dsf.setText(i18n.t("btn_dsf"))
+        self.btn_activity.setText(i18n.t("btn_activity"))
+        self.btn_gcms.setText(i18n.t("btn_gcms"))
+        self.btn_gamma.setText(i18n.t("btn_gamma"))
+        self.cond_label.setText(i18n.t("kinetics_cond_label"))
+        self.btn_apply_tp.setText(i18n.t("btn_apply_tp"))
+        self.btn_revert_env.setText(i18n.t("btn_revert_env"))
+        self.btn_place_mol.setText(i18n.t("btn_place_mol"))
+        self.btn_remove_mol.setText(i18n.t("btn_remove_mol"))
+        self.btn_fire_src.setText(i18n.t("btn_fire_src"))
+        self.btn_env_delay.setText(i18n.t("btn_env_delay"))
+        self.env_edit_custom_mol.setPlaceholderText(i18n.t("custom_mol_placeholder"))
+        self.log_header.setText(i18n.t("log_header"))
+        self.cycle_report_box.setPlaceholderText(i18n.t("cycle_empty_hint"))
+
+    def _on_2d_scroll_zoom(self, event) -> None:
+        """Zoom 2D instrument chart smoothly around cursor position."""
+        if event.inaxes != self.ax or event.xdata is None or event.ydata is None:
+            return
+        step = getattr(event, "step", 0)
+        if step > 0 or event.button == "up":
+            scale = 0.85
+        elif step < 0 or event.button == "down":
+            scale = 1.18
+        else:
+            return
+        x0, x1 = self.ax.get_xlim()
+        y0, y1 = self.ax.get_ylim()
+        cx, cy = float(event.xdata), float(event.ydata)
+        if self.ax.get_xscale() != "log":
+            self.ax.set_xlim(cx - (cx - x0) * scale, cx + (x1 - cx) * scale)
+        self.ax.set_ylim(cy - (cy - y0) * scale, cy + (y1 - cy) * scale)
+        self.canvas.draw_idle()
 
     def _on_place_mol_clicked(self) -> None:
         mol = self.env_edit_custom_mol.text().strip() or self.env_combo_mol.currentText()

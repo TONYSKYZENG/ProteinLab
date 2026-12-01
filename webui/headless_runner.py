@@ -7,7 +7,10 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from ase.data import atomic_masses, atomic_numbers, covalent_radii
+
 from core.physics_engine import ProteinPhysicsEngine
+from localization import i18n
 from net_api.server import NetAPIServerManager
 
 
@@ -85,6 +88,46 @@ class HeadlessProteinRunner:
         # Let's store last reading in controller or generate summary marker; actually let's check:
         pass
 
+    @staticmethod
+    def _serialize_3d_snapshot(snap) -> Dict[str, Any]:
+        return {
+            "visual_mode": snap.visual_mode,
+            "gamma_flash": round(snap.gamma_flash_intensity, 3),
+            "domains": [
+                {
+                    "name": d["name"],
+                    "role": d["role"],
+                    "sequence": d.get("sequence", ""),
+                    "coords": [[round(float(v), 2) for v in pt] for pt in d["coords"]],
+                    "thio": [[round(float(v), 2) for v in pt] for pt in d["thio_coords"]],
+                    "calc": [[round(float(v), 2) for v in pt] for pt in d["calc_coords"]],
+                }
+                for d in snap.domain_backbones
+            ],
+            "clusters": [
+                {
+                    "name": c["name"],
+                    "stage": c["stage"],
+                    "geometry": c.get("geometry", ""),
+                    "elements": c["elements"],
+                    "element_meta": [
+                        {
+                            "symbol": el,
+                            "z": int(atomic_numbers.get(el, 0)),
+                            "mass": round(float(atomic_masses[atomic_numbers.get(el, 1)]), 3),
+                            "r_cov": round(float(covalent_radii[atomic_numbers.get(el, 6)]), 3),
+                        }
+                        for el in c["elements"]
+                    ],
+                    "coords": [[round(float(v), 2) for v in pt] for pt in c["coords"]],
+                }
+                for c in snap.metal_clusters
+            ],
+            "water": [[round(float(v), 2) for v in pt] for pt in snap.water_coords]
+            if snap.water_coords is not None
+            else [],
+        }
+
     def get_interactive_state(self) -> Dict[str, Any]:
         """Non-leaking state snapshot for the Interactive WebUI (matches PyQt5 MainWindow)."""
         aliquots = self.engine.list_aliquots()
@@ -96,36 +139,12 @@ class HeadlessProteinRunner:
         if sel_id:
             try:
                 snap = self.engine.get_visual_snapshot(sel_id)
-                snap_dict = {
-                    "visual_mode": snap.visual_mode,
-                    "gamma_flash": round(snap.gamma_flash_intensity, 3),
-                    "domains": [
-                        {
-                            "name": d["name"],
-                            "role": d["role"],
-                            "coords": [[round(float(v), 2) for v in pt] for pt in d["coords"]],
-                            "thio": [[round(float(v), 2) for v in pt] for pt in d["thio_coords"]],
-                            "calc": [[round(float(v), 2) for v in pt] for pt in d["calc_coords"]],
-                        }
-                        for d in snap.domain_backbones
-                    ],
-                    "clusters": [
-                        {
-                            "name": c["name"],
-                            "stage": c["stage"],
-                            "elements": c["elements"],
-                            "coords": [[round(float(v), 2) for v in pt] for pt in c["coords"]],
-                        }
-                        for c in snap.metal_clusters
-                    ],
-                    "water": [[round(float(v), 2) for v in pt] for pt in snap.water_coords]
-                    if snap.water_coords is not None
-                    else [],
-                }
+                snap_dict = self._serialize_3d_snapshot(snap)
             except Exception:
                 snap_dict = None
 
         return {
+            "lang": i18n.get_language(),
             "status": self.controller.get_status(),
             "aliquots": aliquots,
             "selected_aliquot": sel_id,
@@ -155,30 +174,12 @@ class HeadlessProteinRunner:
         if sel_id:
             try:
                 snap = self.engine.get_visual_snapshot(sel_id)
-                snap_dict = {
-                    "visual_mode": snap.visual_mode,
-                    "domains": [
-                        {
-                            "name": d["name"],
-                            "role": d["role"],
-                            "coords": [[round(float(v), 2) for v in pt] for pt in d["coords"]],
-                        }
-                        for d in snap.domain_backbones
-                    ],
-                    "clusters": [
-                        {
-                            "name": c["name"],
-                            "stage": c["stage"],
-                            "elements": c["elements"],
-                            "coords": [[round(float(v), 2) for v in pt] for pt in c["coords"]],
-                        }
-                        for c in snap.metal_clusters
-                    ],
-                }
+                snap_dict = self._serialize_3d_snapshot(snap)
             except Exception:
                 pass
 
         return {
+            "lang": i18n.get_language(),
             "timestamp": round(time.time(), 2),
             "engine": {
                 "paused": self.engine.is_paused,

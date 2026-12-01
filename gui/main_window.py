@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 import matplotlib
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QComboBox,
     QFrame,
@@ -38,6 +38,7 @@ from gui.code_editor import DesignCodePanel
 from gui.instrument_panel import InstrumentPanel
 from gui.viewport_3d import Viewport3DPanel, format_sim_time
 from lib import list_lib_presets
+from localization import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, i18n
 from scenarios import SCENARIO_HYDROLYSIS, SCENARIO_PP_FUSION
 from task.loader import TaskEntry, scan_tasks
 from task.runtime import (
@@ -253,9 +254,11 @@ QStatusBar {
 class ProteinLabMainWindow(QMainWindow):
     """Main desktop application wiring DesignCodePanel, Viewport3DPanel, and InstrumentPanel."""
 
+    _lang_sync_signal = pyqtSignal(str)
+
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("ProteinLab · 蛋白质与超分子不可逆物理仿真工作台 (PyQt5)")
+        self.setWindowTitle(i18n.t("app_title"))
         self.resize(1540, 880)
         self.setStyleSheet(DARK_SCIENTIFIC_QSS)
 
@@ -278,6 +281,8 @@ class ProteinLabMainWindow(QMainWindow):
 
         self._build_layout()
         self._wire_signals()
+        self._lang_sync_signal.connect(self._apply_language_change, Qt.QueuedConnection)
+        i18n.subscribe(self._on_global_i18n_changed)
         self.engine.register_testbed_signal_callback(self._on_engine_testbed_signal)
         self._reload_templates(preserve_code=False)
         self._reload_testbeds()
@@ -305,61 +310,72 @@ class ProteinLabMainWindow(QMainWindow):
         bar_v.setContentsMargins(10, 6, 10, 6)
         bar_v.setSpacing(5)
 
-        # Row 1: Task loading & cycle status
+        # Row 1: Task loading & cycle status + Language Switcher
         task_row = QHBoxLayout()
         task_row.setSpacing(8)
-        task_lbl = QLabel("任务加载 (Task):")
-        task_lbl.setStyleSheet("color: #38bdf8; font-weight: bold;")
+        self.task_lbl = QLabel(i18n.t("task_label"))
+        self.task_lbl.setStyleSheet("color: #38bdf8; font-weight: bold;")
         self.task_combo = QComboBox()
-        self.task_combo.setMinimumWidth(290)
+        self.task_combo.setMinimumWidth(270)
 
-        self.btn_load_task = QPushButton("加载/启动任务")
+        self.btn_load_task = QPushButton(i18n.t("task_load_btn"))
         self.btn_load_task.setObjectName("PrimaryButton")
         self.btn_load_task.setStyleSheet("padding: 5px 12px; font-size: 12px;")
 
-        self.btn_refresh_tasks = QPushButton("刷新任务")
+        self.btn_refresh_tasks = QPushButton(i18n.t("task_refresh_btn"))
         self.btn_refresh_tasks.setObjectName("SecondaryButton")
 
-        self.btn_open_task_editor = QPushButton("可视化编辑 Task")
+        self.btn_open_task_editor = QPushButton(i18n.t("task_editor_btn"))
         self.btn_open_task_editor.setObjectName("AccentButton")
 
-        self.task_status_label = QLabel("当前模式: 自由探索 (未加载 Task 约束)")
+        self.task_status_label = QLabel(i18n.t("task_free_status"))
         self.task_status_label.setStyleSheet("color: #fbbf24; font-size: 11.5px; font-weight: bold;")
 
-        task_row.addWidget(task_lbl)
+        self.lang_lbl = QLabel(i18n.t("lang_label"))
+        self.lang_combo = QComboBox()
+        for code in SUPPORTED_LANGUAGES:
+            self.lang_combo.addItem(LANGUAGE_DISPLAY_NAMES[code], code)
+        idx_lang = self.lang_combo.findData(i18n.get_language())
+        if idx_lang >= 0:
+            self.lang_combo.setCurrentIndex(idx_lang)
+        self.lang_combo.currentIndexChanged.connect(self._on_lang_combo_changed)
+
+        task_row.addWidget(self.task_lbl)
         task_row.addWidget(self.task_combo)
         task_row.addWidget(self.btn_load_task)
         task_row.addWidget(self.btn_refresh_tasks)
         task_row.addWidget(self.btn_open_task_editor)
         task_row.addSpacing(8)
         task_row.addWidget(self.task_status_label, stretch=1)
+        task_row.addWidget(self.lang_lbl)
+        task_row.addWidget(self.lang_combo)
         bar_v.addLayout(task_row)
 
         # Row 2: Testbed selector + One-Click Test + Engine Signal
         tb_layout = QHBoxLayout()
         tb_layout.setSpacing(8)
 
-        tb_title = QLabel("Testbed 验收:")
-        tb_title.setStyleSheet("color: #c4b5fd; font-weight: bold;")
+        self.tb_title = QLabel(i18n.t("tb_label"))
+        self.tb_title.setStyleSheet("color: #c4b5fd; font-weight: bold;")
         self.testbed_combo = QComboBox()
         self.testbed_combo.setMinimumWidth(290)
 
-        self.btn_refresh_testbeds = QPushButton("刷新 Testbed")
+        self.btn_refresh_testbeds = QPushButton(i18n.t("tb_refresh_btn"))
         self.btn_refresh_testbeds.setObjectName("SecondaryButton")
 
-        self.btn_open_tb_editor = QPushButton("可视化编辑 Testbed")
+        self.btn_open_tb_editor = QPushButton(i18n.t("tb_editor_btn"))
         self.btn_open_tb_editor.setObjectName("NuclearButton")
 
-        self.btn_one_click_test = QPushButton("⚡ 一键测试 (丢进 Testbed)")
+        self.btn_one_click_test = QPushButton(i18n.t("tb_one_click_btn"))
         self.btn_one_click_test.setObjectName("OneClickTestButton")
         self.btn_one_click_test.setToolTip(
             "将当前选中的产物样品管投入当前周期指定的 Testbed；投入后该蛋白质永久锁定，并在结束后向引擎返回 PASS/FAIL 信号。"
         )
 
-        self.testbed_signal_badge = QLabel("引擎信号: [未测试]")
+        self.testbed_signal_badge = QLabel(i18n.t("signal_untested"))
         self._set_signal_badge(None)
 
-        tb_layout.addWidget(tb_title)
+        tb_layout.addWidget(self.tb_title)
         tb_layout.addWidget(self.testbed_combo, stretch=1)
         tb_layout.addWidget(self.btn_refresh_testbeds)
         tb_layout.addWidget(self.btn_open_tb_editor)
@@ -829,23 +845,63 @@ class ProteinLabMainWindow(QMainWindow):
 
     def _set_signal_badge(self, signal: Optional[bool]) -> None:
         if signal is None:
-            self.testbed_signal_badge.setText("引擎信号: [未测试]")
+            self.testbed_signal_badge.setText(i18n.t("signal_untested"))
             self.testbed_signal_badge.setStyleSheet(
                 "QLabel { background: #1e293b; color: #94a3b8; border: 1px solid #334155; "
                 "border-radius: 6px; padding: 4px 10px; font-weight: bold; }"
             )
         elif signal:
-            self.testbed_signal_badge.setText("引擎信号: [PASS · 成功]")
+            self.testbed_signal_badge.setText(i18n.t("signal_pass"))
             self.testbed_signal_badge.setStyleSheet(
                 "QLabel { background: #064e3b; color: #34d399; border: 1px solid #10b981; "
                 "border-radius: 6px; padding: 4px 10px; font-weight: bold; }"
             )
         else:
-            self.testbed_signal_badge.setText("引擎信号: [FAIL · 失败]")
+            self.testbed_signal_badge.setText(i18n.t("signal_fail"))
             self.testbed_signal_badge.setStyleSheet(
                 "QLabel { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; "
                 "border-radius: 6px; padding: 4px 10px; font-weight: bold; }"
             )
+
+    def _on_lang_combo_changed(self, _: int) -> None:
+        lang_code = self.lang_combo.currentData()
+        if lang_code and lang_code != i18n.get_language():
+            i18n.set_language(str(lang_code))
+
+    def _on_global_i18n_changed(self, lang_code: str) -> None:
+        self._lang_sync_signal.emit(lang_code)
+
+    def _apply_language_change(self, lang_code: str) -> None:
+        self.lang_combo.blockSignals(True)
+        idx = self.lang_combo.findData(lang_code)
+        if idx >= 0:
+            self.lang_combo.setCurrentIndex(idx)
+        self.lang_combo.blockSignals(False)
+        self.retranslate_ui()
+
+    def retranslate_ui(self) -> None:
+        self.setWindowTitle(i18n.t("app_title"))
+        self.task_lbl.setText(i18n.t("task_label"))
+        self.btn_load_task.setText(i18n.t("task_load_btn"))
+        self.btn_refresh_tasks.setText(i18n.t("task_refresh_btn"))
+        self.btn_open_task_editor.setText(i18n.t("task_editor_btn"))
+        self.lang_lbl.setText(i18n.t("lang_label"))
+        self.tb_title.setText(i18n.t("tb_label"))
+        self.btn_refresh_testbeds.setText(i18n.t("tb_refresh_btn"))
+        self.btn_open_tb_editor.setText(i18n.t("tb_editor_btn"))
+        self.btn_one_click_test.setText(i18n.t("tb_one_click_btn"))
+        self._set_signal_badge(self.engine.get_last_testbed_signal())
+        self.status_bar.showMessage(i18n.t("status_ready"))
+
+        self.code_panel.retranslate_ui()
+        self.viewport_panel.retranslate_ui()
+        self.instrument_panel.retranslate_ui()
+        self._sync_status_and_views()
+
+        if self._testbed_editor_dlg is not None and hasattr(self._testbed_editor_dlg, "retranslate_ui"):
+            self._testbed_editor_dlg.retranslate_ui()
+        if self._task_editor_dlg is not None and hasattr(self._task_editor_dlg, "retranslate_ui"):
+            self._task_editor_dlg.retranslate_ui()
 
     def _on_engine_testbed_signal(self, result: TestbedRunResult) -> None:
         self._set_signal_badge(result.passed)
@@ -992,6 +1048,7 @@ class ProteinLabMainWindow(QMainWindow):
             self.instrument_panel.append_log(f"[NetAPI 启动跳过] {exc}", level="warn")
 
     def closeEvent(self, event) -> None:
+        i18n.unsubscribe(self._on_global_i18n_changed)
         if self.net_api_server is not None:
             try:
                 self.net_api_server.stop()

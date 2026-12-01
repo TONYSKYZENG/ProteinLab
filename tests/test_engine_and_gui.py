@@ -359,6 +359,41 @@ def test_pyqt5_gui_headless() -> None:
     win.viewport_panel.debug_checkbox.setChecked(False)
     app.processEvents()
 
+    # Verify 3D mouse wheel scroll zoom in & out + camera reset
+    class _ScrollEv:
+        def __init__(self, ax, button, step):
+            self.inaxes = ax
+            self.button = button
+            self.step = step
+
+    x_before = win.viewport_panel.ax.get_xlim3d()
+    win.viewport_panel._on_scroll_zoom(_ScrollEv(win.viewport_panel.ax, "up", 1))
+    x_zoom_in = win.viewport_panel.ax.get_xlim3d()
+    assert (x_zoom_in[1] - x_zoom_in[0]) < (x_before[1] - x_before[0])
+    win.viewport_panel._on_scroll_zoom(_ScrollEv(win.viewport_panel.ax, "down", -1))
+    win.viewport_panel._reset_camera()
+    assert win.viewport_panel._zoom_factor == 1.0
+
+    # Verify clicking an atom and clicking a chemical bond in 3D viewport
+    assert len(win.viewport_panel._pickable_atoms) > 0
+    assert len(win.viewport_panel._pickable_bonds) > 0
+    first_cluster_atom = next(a for a in win.viewport_panel._pickable_atoms if a["group"] == "cluster")
+    px, py = win.viewport_panel._project_point_to_pixel(first_cluster_atom["pos"])
+    picked_atom = win.viewport_panel.pick_at_pixel(px, py)
+    assert picked_atom is not None and picked_atom["kind"] == "atom"
+    assert first_cluster_atom["element"] in win.viewport_panel.selection_info_label.text()
+
+    first_bond = win.viewport_panel._pickable_bonds[0]
+    bmid = (
+        0.5 * (first_bond["p1"][0] + first_bond["p2"][0]),
+        0.5 * (first_bond["p1"][1] + first_bond["p2"][1]),
+        0.5 * (first_bond["p1"][2] + first_bond["p2"][2]),
+    )
+    bpx, bpy = win.viewport_panel._project_point_to_pixel(bmid)
+    picked_bond = win.viewport_panel.pick_at_pixel(bpx, bpy)
+    assert picked_bond is not None
+    assert len(win.viewport_panel.selection_info_label.text()) > 10
+
     # Destructive DSF destroys selected tube -> available drops from 5 to 4
     win.instrument_panel.btn_dsf.click()
     app.processEvents()

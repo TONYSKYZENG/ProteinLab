@@ -56,11 +56,15 @@
     <span id="modePill" class="pill">NetAPI: user</span>
     <span id="pausePill" class="pill pill-on">引擎: 运行中</span>
     <span id="portsPill" class="pill">Ports: -</span>
-    <div style="margin-left:auto;display:flex;gap:6px">
-      <button onclick="godCtrl('pause_engine')">⏸ 暂停引擎</button>
-      <button onclick="godCtrl('resume_engine')">▶ 继续引擎</button>
-      <button onclick="godCtrl('set_mode', 'privileged')">切特权模式</button>
-      <button onclick="godCtrl('set_mode', 'user')">切用户模式</button>
+    <div style="margin-left:auto;display:flex;gap:6px;align-items:center">
+      <select id="langSelect" onchange="changeLanguage(this.value)" style="background:#162032;color:#f1f5f9;border:1px solid #334155;border-radius:5px;padding:4px 7px;">
+        <option value="zh_CN">中文 (简体)</option>
+        <option value="en_US">English</option>
+      </select>
+      <button id="btnPause" onclick="godCtrl('pause_engine')">⏸ 暂停引擎</button>
+      <button id="btnResume" onclick="godCtrl('resume_engine')">▶ 继续引擎</button>
+      <button id="btnPriv" onclick="godCtrl('set_mode', 'privileged')">切特权模式</button>
+      <button id="btnUser" onclick="godCtrl('set_mode', 'user')">切用户模式</button>
     </div>
   </div>
 
@@ -83,10 +87,151 @@
       <pre id="telemetryBox">正在同步上帝视角数据...</pre>
       <h3>Testbed 历史裁决信号 (History)</h3>
       <pre id="historyBox">暂无 Testbed 记录。</pre>
+      <h3>上帝视角 3D 原子/化学键透视 (单击查看详情)</h3>
+      <canvas id="godView3d" width="460" height="240" style="width:100%;background:#070b12;border:1px solid var(--border);border-radius:6px;cursor:grab"></canvas>
+      <pre id="godPickInfo" style="max-height:70px;color:#fde68a">提示: 单击 3D 原子或化学键查看上帝视角全知详情。</pre>
     </div>
   </div>
 
   <script>
+    let currentLang = 'zh_CN';
+    let i18nStrings = {};
+
+    async function syncI18n() {
+      const r = await fetch('/api/i18n');
+      const d = await r.json();
+      currentLang = d.lang;
+      i18nStrings = d.strings || {};
+      document.getElementById('langSelect').value = currentLang;
+      applyI18nStrings();
+    }
+
+    async function changeLanguage(lang) {
+      const r = await fetch('/api/language', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lang })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        currentLang = d.lang;
+        i18nStrings = d.strings || {};
+        applyI18nStrings();
+      }
+    }
+
+    function applyI18nStrings() {
+      const t = (k, fb) => i18nStrings[k] || fb || k;
+      document.title = t('monitor_title', document.title);
+      document.querySelector('.title').textContent = t('monitor_title');
+      document.getElementById('btnPause').textContent = t('monitor_pause_btn');
+      document.getElementById('btnResume').textContent = t('monitor_resume_btn');
+      document.getElementById('btnPriv').textContent = t('monitor_priv_btn');
+      document.getElementById('btnUser').textContent = t('monitor_user_btn');
+      const h3s = document.querySelectorAll('.panel h3');
+      if (h3s[0]) h3s[0].textContent = t('monitor_matrix_title');
+      if (h3s[1]) h3s[1].textContent = t('monitor_telemetry_title');
+      if (h3s[2]) h3s[2].textContent = t('monitor_history_title');
+    }
+
+    let godState = null, rotX = 0.45, rotY = -0.65, zoom = 10.5;
+    let dragging = false, lastX = 0, lastY = 0, downX = 0, downY = 0;
+    let pickAtoms = [], pickBonds = [], selectedPick = null;
+
+    function project3D(pt, cx, cy) {
+      const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+      const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+      const x1 = pt[0] * cosY - pt[2] * sinY;
+      const z1 = pt[0] * sinY + pt[2] * cosY;
+      const y2 = pt[1] * cosX - z1 * sinX;
+      return [cx + x1 * zoom, cy - y2 * zoom];
+    }
+
+    function distPointToSeg(px, py, ax, ay, bx, by) {
+      const vx = bx - ax, vy = by - ay, wx = px - ax, wy = py - ay;
+      const len2 = vx * vx + vy * vy;
+      if (len2 < 1e-6) return Math.hypot(wx, wy);
+      const t = Math.max(0, Math.min(1, (wx * vx + wy * vy) / len2));
+      return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+    }
+
+    (function setupGodCanvas() {
+      const c = document.getElementById('godView3d');
+      c.addEventListener('mousedown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; downX = e.clientX; downY = e.clientY; });
+      window.addEventListener('mouseup', e => {
+        if (dragging && Math.hypot(e.clientX - downX, e.clientY - downY) <= 5) {
+          const rect = c.getBoundingClientRect();
+          const px = (e.clientX - rect.left) * (c.width / rect.width);
+          const py = (e.clientY - rect.top) * (c.height / rect.height);
+          if (px >= 0 && px <= c.width && py >= 0 && py <= c.height) {
+            let ba = null, bb = null;
+            pickAtoms.forEach(a => { const d = Math.hypot(px - a.sx, py - a.sy); if (d <= 15 && (!ba || d < ba.d)) ba = { d, item: a }; });
+            pickBonds.forEach(b => { const d = distPointToSeg(px, py, b.sx1, b.sy1, b.sx2, b.sy2); if (d <= 10 && (!bb || d < bb.d)) bb = { d, item: b }; });
+            selectedPick = (ba && (!bb || ba.d <= bb.d + 4)) ? ba.item : (bb ? bb.item : null);
+            document.getElementById('godPickInfo').textContent = selectedPick ? selectedPick.info : '未选中任何原子或化学键。';
+            if (godState && godState.snapshot_3d) drawGod3D(godState.snapshot_3d);
+          }
+        }
+        dragging = false;
+      });
+      window.addEventListener('mousemove', e => {
+        if (!dragging) return;
+        rotY += (e.clientX - lastX) * 0.01; rotX += (e.clientY - lastY) * 0.01;
+        lastX = e.clientX; lastY = e.clientY;
+        if (godState && godState.snapshot_3d) drawGod3D(godState.snapshot_3d);
+      });
+      c.addEventListener('wheel', e => {
+        e.preventDefault(); zoom = Math.max(4, Math.min(35, zoom - e.deltaY * 0.01));
+        if (godState && godState.snapshot_3d) drawGod3D(godState.snapshot_3d);
+      });
+    })();
+
+    function drawGod3D(snap) {
+      const c = document.getElementById('godView3d');
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#070b12'; ctx.fillRect(0, 0, c.width, c.height);
+      if (!snap) return;
+      const cx = c.width / 2, cy = c.height / 2;
+      pickAtoms = []; pickBonds = [];
+      const dist3 = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]);
+      (snap.domains || []).forEach(dom => {
+        const pts = dom.coords.map(p => project3D(p, cx, cy));
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); pts.forEach((p, i) => i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])); ctx.stroke();
+        const seq = dom.sequence || '';
+        dom.coords.forEach((wPt, i) => {
+          pickAtoms.push({ kind: 'atom', id: `gd:${dom.name}:${i}`, sx: pts[i][0], sy: pts[i][1], info: `[残基] ${seq[i]||'?'}#${i+1} | ${dom.name} | (${wPt[0]}, ${wPt[1]}, ${wPt[2]}) Å` });
+          if (i + 1 < dom.coords.length) {
+            pickBonds.push({ kind: 'bond', id: `gdb:${dom.name}:${i}`, sx1: pts[i][0], sy1: pts[i][1], sx2: pts[i+1][0], sy2: pts[i+1][1], info: `[肽键] ${seq[i]||'?'}${i+1}—${seq[i+1]||'?'}${i+2} | 键长 ${dist3(wPt, dom.coords[i+1]).toFixed(3)} Å` });
+          }
+        });
+      });
+      (snap.clusters || []).forEach(cl => {
+        const pts = cl.coords.map(p => project3D(p, cx, cy));
+        ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 1.4;
+        for (let i = 0; i < pts.length; i++) {
+          for (let j = i + 1; j < pts.length; j++) {
+            ctx.beginPath(); ctx.moveTo(pts[i][0], pts[i][1]); ctx.lineTo(pts[j][0], pts[j][1]); ctx.stroke();
+            pickBonds.push({ kind: 'bond', id: `gcb:${cl.name}:${i}-${j}`, sx1: pts[i][0], sy1: pts[i][1], sx2: pts[j][0], sy2: pts[j][1], info: `[金属配位键] ${cl.elements[i]}—${cl.elements[j]} | 键长 ${dist3(cl.coords[i], cl.coords[j]).toFixed(3)} Å | ${cl.name}` });
+          }
+        }
+        pts.forEach((p, i) => {
+          ctx.beginPath(); ctx.arc(p[0], p[1], 5.5, 0, Math.PI * 2); ctx.fillStyle = '#2dd4bf'; ctx.fill();
+          const m = (cl.element_meta && cl.element_meta[i]) || { symbol: cl.elements[i], z: '?', mass: '?' };
+          const wPt = cl.coords[i];
+          pickAtoms.push({ kind: 'atom', id: `gc:${cl.name}:${i}`, sx: p[0], sy: p[1], info: `[金属原子] ${m.symbol} (Z=${m.z}, ${m.mass} Da) | ${cl.name} | (${wPt[0]}, ${wPt[1]}, ${wPt[2]}) Å` });
+        });
+      });
+      if (selectedPick) {
+        const hit = [...pickAtoms, ...pickBonds].find(x => x.id === selectedPick.id);
+        if (hit) {
+          ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.6;
+          if (hit.kind === 'atom') { ctx.beginPath(); ctx.arc(hit.sx, hit.sy, 9, 0, Math.PI * 2); ctx.stroke(); }
+          else { ctx.beginPath(); ctx.moveTo(hit.sx1, hit.sy1); ctx.lineTo(hit.sx2, hit.sy2); ctx.stroke(); }
+        }
+      }
+    }
+
     async function godCtrl(action, mode = null) {
       await fetch('/api/god_control', {
         method: 'POST',
@@ -106,6 +251,11 @@
     async function poll() {
       const r = await fetch('/api/god_state');
       const g = await r.json();
+      godState = g;
+      if (g.lang && g.lang !== currentLang) {
+        await syncI18n();
+      }
+      if (g.snapshot_3d) drawGod3D(g.snapshot_3d);
 
       document.getElementById('clockPill').textContent = `时钟: ${fmtClock(g.engine.sim_time_fs)}`;
       document.getElementById('budgetPill').textContent =
@@ -161,8 +311,7 @@
         : '暂无 Testbed 记录。';
     }
 
-    poll();
-    setInterval(poll, 1000);
+    syncI18n().then(() => { poll(); setInterval(poll, 1000); });
   </script>
 </body>
 </html>

@@ -25,11 +25,12 @@ from core.physics_engine import ProteinPhysicsEngine
 from core.sandbox_parser import parse_assembly_code
 from core.usr_loader import save_usr_design, scan_usr_designs
 from lib import list_lib_presets
+from localization import SUPPORTED_LANGUAGES, i18n
 from net_api.file_tools import FileToolsManager
 from net_api.protocol import format_response, is_valid_plain_call, parse_request
 from net_api.security import SecurityManager
 from scenarios import SCENARIOS
-from task.loader import TaskEntry, scan_tasks
+from task.loader import TaskEntry, load_task_file, scan_tasks
 from task.runtime import TaskSession
 from testbed.loader import TestbedEntry, scan_testbeds
 from testbed.runtime import TestbedRunner
@@ -99,6 +100,9 @@ class ProteinLabAPIController:
             "help": self.list_actions,
             "list_actions": self.list_actions,
             "get_status": self.get_status,
+            # Localization
+            "get_language": self.get_language,
+            "set_language": self.set_language,
             # Privilege & Blacklist
             "get_mode": self.get_mode,
             "set_mode": self.set_mode,
@@ -340,6 +344,13 @@ class ProteinLabAPIController:
             "blacklist": self.security.policy.name if self.security.policy else None,
             "blacklist_description": self.security.policy.description if self.security.policy else "",
         }
+
+    def get_language(self) -> Dict[str, Any]:
+        return {"lang": i18n.get_language(), "supported": list(SUPPORTED_LANGUAGES)}
+
+    def set_language(self, lang: str) -> Dict[str, Any]:
+        new_lang = i18n.set_language(lang)
+        return {"lang": new_lang, "strings": i18n.get_all_strings(new_lang)}
 
     def set_mode(self, mode: str) -> Dict[str, Any]:
         new_mode = self.security.set_mode(mode)
@@ -682,6 +693,15 @@ class ProteinLabAPIController:
             None,
         )
         if target is None:
+            cand_path = Path(task_ref).expanduser()
+            if not cand_path.is_file():
+                cand_path = (self.project_root / task_ref).resolve()
+            if cand_path.is_file():
+                loaded = load_task_file(cand_path, source_kind="usr")
+                if not loaded.is_valid:
+                    raise ValueError(f"Task file '{cand_path}' is invalid: {loaded.error}")
+                target = loaded
+        if target is None:
             raise FileNotFoundError(f"Task '{task_ref}' not found.")
 
         # Apply task-specified net_api blacklist / mode if declared
@@ -693,6 +713,9 @@ class ProteinLabAPIController:
         if self.main_window is not None:
             def _load():
                 self.main_window._reload_tasks()
+                if self.main_window.task_combo.findData(target.key) < 0:
+                    self.main_window._task_entries[target.key] = target
+                    self.main_window.task_combo.addItem(target.name, target.key)
                 idx = self.main_window.task_combo.findData(target.key)
                 if idx >= 0:
                     self.main_window.task_combo.setCurrentIndex(idx)

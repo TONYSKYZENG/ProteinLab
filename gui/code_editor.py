@@ -28,6 +28,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from localization import i18n
+
 
 class PythonSyntaxHighlighter(QSyntaxHighlighter):
     """Dark-theme syntax highlighter tuned for Python & ProteinLab schema classes."""
@@ -207,28 +209,28 @@ class DesignCodePanel(QWidget):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
 
-        header = QLabel("设计区 · Declarative Python Class")
-        header.setObjectName("PanelHeader")
-        layout.addWidget(header)
+        self.header = QLabel(i18n.t("code_header"))
+        self.header.setObjectName("PanelHeader")
+        layout.addWidget(self.header)
 
         # Scenario selector row
         sel_row = QHBoxLayout()
-        sel_label = QLabel("场景 / 模板:")
+        self.sel_label = QLabel(i18n.t("scenario_tpl_label"))
         self.scenario_combo = QComboBox()
         self.scenario_combo.currentIndexChanged.connect(self._on_template_selected)
-        sel_row.addWidget(sel_label)
+        sel_row.addWidget(self.sel_label)
         sel_row.addWidget(self.scenario_combo, stretch=1)
         layout.addLayout(sel_row)
 
         # usr/ scanning & saving controls
         usr_row = QHBoxLayout()
-        self.usr_scan_checkbox = QCheckBox("允许扫描 usr/ 自定义类")
+        self.usr_scan_checkbox = QCheckBox(i18n.t("usr_scan_chk"))
         self.usr_scan_checkbox.setChecked(True)
         self.usr_scan_checkbox.toggled.connect(self.usr_scan_toggled.emit)
-        self.btn_refresh_usr = QPushButton("刷新 usr/")
+        self.btn_refresh_usr = QPushButton(i18n.t("usr_refresh_btn"))
         self.btn_refresh_usr.setObjectName("SecondaryButton")
         self.btn_refresh_usr.clicked.connect(self.usr_refresh_requested.emit)
-        self.btn_save_usr = QPushButton("保存到 usr/")
+        self.btn_save_usr = QPushButton(i18n.t("usr_save_btn"))
         self.btn_save_usr.setObjectName("SecondaryButton")
         self.btn_save_usr.clicked.connect(self._on_save_usr_clicked)
         usr_row.addWidget(self.usr_scan_checkbox)
@@ -254,18 +256,18 @@ class DesignCodePanel(QWidget):
         btn_layout.setContentsMargins(8, 8, 8, 8)
         btn_layout.setSpacing(6)
 
-        self.btn_synthesize = QPushButton("解析并投料合成 (Synthesize & Fold)")
+        self.btn_synthesize = QPushButton(i18n.t("synth_btn"))
         self.btn_synthesize.setObjectName("PrimaryButton")
         self.btn_synthesize.clicked.connect(lambda: self.synthesize_requested.emit(self.editor.toPlainText()))
         btn_layout.addWidget(self.btn_synthesize)
 
         time_row = QHBoxLayout()
-        self.btn_step_fs = QPushButton("推进物理时间 (+10 fs)")
+        self.btn_step_fs = QPushButton(i18n.t("step_fs_btn"))
         self.btn_step_fs.setObjectName("AccentButton")
         self.btn_step_fs.setToolTip("飞秒尺度：推演太赫兹锁相双级镊波包压缩与自旋阻挫量子演化")
         self.btn_step_fs.clicked.connect(lambda: self.advance_time_requested.emit(10.0))
 
-        self.btn_step_ns = QPushButton("推进物理时间 (+10 ns)")
+        self.btn_step_ns = QPushButton(i18n.t("step_ns_btn"))
         self.btn_step_ns.setObjectName("AccentButton")
         self.btn_step_ns.setToolTip("纳秒尺度：推演催化放氧、O*自由基氧化累积与511 keV辐射损伤演化")
         self.btn_step_ns.clicked.connect(lambda: self.advance_time_requested.emit(1.0e7))
@@ -274,12 +276,23 @@ class DesignCodePanel(QWidget):
         time_row.addWidget(self.btn_step_ns)
         btn_layout.addLayout(time_row)
 
-        self.btn_reset = QPushButton("重置整个实验预算 (Reset Budget)")
+        self.btn_reset = QPushButton(i18n.t("reset_btn"))
         self.btn_reset.setObjectName("DangerButton")
         self.btn_reset.clicked.connect(self.reset_budget_requested.emit)
         btn_layout.addWidget(self.btn_reset)
 
         layout.addWidget(btn_frame)
+
+    def retranslate_ui(self) -> None:
+        self.header.setText(i18n.t("code_header"))
+        self.sel_label.setText(i18n.t("scenario_tpl_label"))
+        self.usr_scan_checkbox.setText(i18n.t("usr_scan_chk"))
+        self.btn_refresh_usr.setText(i18n.t("usr_refresh_btn"))
+        self.btn_save_usr.setText(i18n.t("usr_save_btn"))
+        self.btn_synthesize.setText(i18n.t("synth_btn"))
+        self.btn_step_fs.setText(i18n.t("step_fs_btn"))
+        self.btn_step_ns.setText(i18n.t("step_ns_btn"))
+        self.btn_reset.setText(i18n.t("reset_btn"))
 
     def populate_templates(
         self,

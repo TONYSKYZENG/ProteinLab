@@ -43,6 +43,7 @@ from PyQt5.QtWidgets import (
 )
 
 from gui.code_editor import PythonSyntaxHighlighter
+from localization import i18n
 from testbed.loader import save_usr_testbed
 from testbed.molecules import list_known_molecules
 
@@ -560,7 +561,7 @@ class TestbedVisualEditorDialog(QDialog):
 
     def __init__(self, parent: QWidget = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("ProteinLab · Testbed 可视化拖框编辑器")
+        self.setWindowTitle(i18n.t("tb_editor_title"))
         self.resize(1380, 820)
         self._blocks: List[TestbedBlockItem] = []
         self._arrows: List[QGraphicsPathItem] = []
@@ -569,6 +570,24 @@ class TestbedVisualEditorDialog(QDialog):
 
         self._build_ui()
         self._load_default_flow()
+        i18n.subscribe(self._on_i18n_changed)
+
+    def _on_i18n_changed(self, _lang: str) -> None:
+        self.retranslate_ui()
+
+    def retranslate_ui(self) -> None:
+        self.setWindowTitle(i18n.t("tb_editor_title"))
+        self.title_lbl.setText(i18n.t("tb_editor_banner"))
+        self.btn_auto_layout.setText(i18n.t("ed_auto_layout"))
+        self.btn_delete_block.setText(i18n.t("ed_delete_block"))
+        self.btn_clear_canvas.setText(i18n.t("ed_clear_canvas"))
+        self.btn_load_demo.setText(i18n.t("ed_reset_demo"))
+        self.btn_save_usr.setText(i18n.t("ed_save_usr_tb"))
+        self.btn_export_py.setText(i18n.t("ed_export_py"))
+
+    def closeEvent(self, event) -> None:
+        i18n.unsubscribe(self._on_i18n_changed)
+        super().closeEvent(event)
 
     def _build_ui(self) -> None:
         root_layout = QVBoxLayout(self)
@@ -577,18 +596,18 @@ class TestbedVisualEditorDialog(QDialog):
 
         # Top toolbar
         top_bar = QHBoxLayout()
-        title_lbl = QLabel("Testbed 可视化编辑器 · 拖动框框排布执行顺序，拖入紫色虚线框即可并行 (parallel)")
-        title_lbl.setStyleSheet("color: #38bdf8; font-weight: bold; font-size: 13px;")
-        top_bar.addWidget(title_lbl)
+        self.title_lbl = QLabel(i18n.t("tb_editor_banner"))
+        self.title_lbl.setStyleSheet("color: #38bdf8; font-weight: bold; font-size: 13px;")
+        top_bar.addWidget(self.title_lbl)
         top_bar.addStretch()
 
-        self.btn_auto_layout = QPushButton("自动排版")
+        self.btn_auto_layout = QPushButton(i18n.t("ed_auto_layout"))
         self.btn_auto_layout.clicked.connect(self._auto_layout_blocks)
-        self.btn_delete_block = QPushButton("删除选中框")
+        self.btn_delete_block = QPushButton(i18n.t("ed_delete_block"))
         self.btn_delete_block.clicked.connect(self._delete_selected_block)
-        self.btn_clear_canvas = QPushButton("清空画布")
+        self.btn_clear_canvas = QPushButton(i18n.t("ed_clear_canvas"))
         self.btn_clear_canvas.clicked.connect(self._clear_all_blocks)
-        self.btn_load_demo = QPushButton("重置示例流程")
+        self.btn_load_demo = QPushButton(i18n.t("ed_reset_demo"))
         self.btn_load_demo.clicked.connect(self._load_default_flow)
 
         for b in (self.btn_auto_layout, self.btn_delete_block, self.btn_clear_canvas, self.btn_load_demo):
@@ -706,11 +725,11 @@ class TestbedVisualEditorDialog(QDialog):
 
         # Save / Export buttons
         save_row = QHBoxLayout()
-        self.btn_save_usr = QPushButton("保存到 usr/testbed/ (立即生效)")
+        self.btn_save_usr = QPushButton(i18n.t("ed_save_usr_tb"))
         self.btn_save_usr.setObjectName("PrimaryButton")
         self.btn_save_usr.clicked.connect(self._on_save_to_usr)
 
-        self.btn_export_py = QPushButton("导出为 .py 文件...")
+        self.btn_export_py = QPushButton(i18n.t("ed_export_py"))
         self.btn_export_py.clicked.connect(self._on_export_file)
 
         save_row.addWidget(self.btn_save_usr)
