@@ -98,10 +98,10 @@ def load_task_file(file_path: Path, source_kind: str = "preset") -> TaskEntry:
         for idx, item in enumerate(raw_cycles, start=1):
             if isinstance(item, dict):
                 tb = str(item.get("testbed", "")).strip()
-                cname = str(item.get("name", f"周期 {idx}")).strip()
+                cname = str(item.get("name", f"Cycle {idx}")).strip()
             elif isinstance(item, str):
                 tb = item.strip()
-                cname = f"周期 {idx}"
+                cname = f"Cycle {idx}"
             else:
                 raise TypeError(f"CYCLES[{idx - 1}] must be a dict or testbed string.")
             if not tb:

@@ -2,7 +2,7 @@
 
 BLACKLIST_META = {
     "name": "strict_exam_blacklist",
-    "description": "严格盲测黑名单：除默认限制外，额外禁止重置预算与查看未锁定样品调试信息。",
+    "description": "Strict blind-benchmark blacklist: additionally blocks budget resets and saving to usr/.",
 }
 
 BLOCKED_ACTIONS = {

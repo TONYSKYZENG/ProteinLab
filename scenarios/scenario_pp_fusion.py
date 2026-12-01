@@ -15,15 +15,15 @@ Requires simultaneous satisfaction of four coupled physical/quantum conditions:
 
 from __future__ import annotations
 
-PP_FUSION_TEMPLATE_CODE = '''"""关卡二：太赫兹锁相双级分子镊诱导飞米级 p-p 聚变 (THz Dual-Stage Fusion Stress Test)
-极端压力测试：只有同时满足以下四项苛刻物理条件，才能维持结构存活并触发 511 keV 聚变信号：
-1. 嵌套拓扑无碰撞：第一级平面钳 (Os/Ir/W, stage=1) + 第二级垂直 C3 三爪卡盘 (Th/Lu/Gd, stage=2)。
-2. 量子自旋阻挫与太赫兹锁相：强自旋轨道耦合 + spin_frustration_bias_t 延缓 H2 过早成键，
-   配合 2.5~5.5 THz 载频与 stage_phase_delay_fs (约 18~36 fs) 实现波包飞米级压缩。
-3. 单线态氧自由基排杂：高电导率 oxygen_exhaust_channel 及时排出 O*，否则触发不可逆氧化解体。
-4. 抗辐照自修复装甲：充足的 calcification_sites / thio_sites 配合 self_repair_rate，
-   否则 511 keV 正电子湮灭伽马射线会瞬间导致蛋白骨架不可逆辐射碳化崩解！
-提示：试着将 self_repair_rate 调低到 0.05 或将 stage_phase_delay_fs 改为 120.0，再推进时间观察物理后果！
+PP_FUSION_TEMPLATE_CODE = '''"""Scenario 2: THz Dual-Stage Molecular Tweezer for Femtometer p-p Fusion (THz Dual-Stage Fusion Stress Test)
+Extreme stress test: structural survival and 511 keV fusion signal require satisfying all four coupled physical conditions:
+1. Clash-free nested topology: Stage-1 planar clamp (Os/Ir/W, stage=1) + Stage-2 vertical C3 three-jaw chuck (Th/Lu/Gd, stage=2).
+2. Quantum spin frustration & THz phase locking: strong spin-orbit coupling + spin_frustration_bias_t to delay premature H2 bonding,
+   paired with 2.5~5.5 THz carrier frequency and stage_phase_delay_fs (~18~36 fs) for femtometer wavepacket compression.
+3. Singlet oxygen radical exhaust: high-conductance oxygen_exhaust_channel to evacuate O* in time, preventing irreversible oxidative disintegration.
+4. Radiation-resistant self-repair armor: sufficient calcification_sites / thio_sites paired with self_repair_rate,
+   otherwise 511 keV positron-annihilation gamma rays will cause instant irreversible radiation carbonization of the protein backbone!
+Tip: Try lowering self_repair_rate to 0.05 or changing stage_phase_delay_fs to 120.0, then advance time to observe the physical consequences!
 """
 
 from core.schema import (
@@ -141,11 +141,11 @@ class DualStageTHzFusionTweezer(SupramolecularAssembly):
 
 SCENARIO_PP_FUSION = {
     "id": "pp_fusion",
-    "title": "关卡二：太赫兹锁相双级镊飞米级 p-p 聚变 (THz Fusion Stress Test)",
+    "title": "Scenario 2: THz Dual-Stage Tweezer Femtometer p-p Fusion (Stress Test)",
     "description": (
-        "极端压力测试关卡：第一级 Os/Ir/W 平面钳与第二级垂直 C3 对称 Th/Lu/Gd 三爪卡盘嵌套，"
-        "在太赫兹锁相脉冲、三重态自旋阻挫、重元素电子屏蔽、O* 排杂与抗辐照自修复协同下，"
-        "通过 QuTiP 含时量子演化推演飞米级 p-p 隧穿聚变及 511 keV 伽马能谱特征。"
+        "Extreme stress test: coaxial Stage-1 Os/Ir/W planar clamp + Stage-2 vertical C3 "
+        "Th/Lu/Gd chuck under THz phase-locked pulses, triplet spin frustration, heavy-Z "
+        "electron screening, O* exhaust, and radiation self-repair via QuTiP evolution."
     ),
     "template_code": PP_FUSION_TEMPLATE_CODE,
     "default_dt_hint": "+10 fs / +10 ns",

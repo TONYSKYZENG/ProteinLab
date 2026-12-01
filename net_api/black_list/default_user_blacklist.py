@@ -6,7 +6,7 @@ outside `usr/tmp/`.
 
 BLACKLIST_META = {
     "name": "default_user_blacklist",
-    "description": "默认用户模式黑名单：禁止读取底层真值、禁止提权、禁止越权写核心目录。",
+    "description": "Default user-mode blacklist: blocks ground-truth leakage, privilege escalation, and core directory writes.",
 }
 
 # Actions completely forbidden in user mode

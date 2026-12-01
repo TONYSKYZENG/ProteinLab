@@ -57,8 +57,8 @@ class LibPresetEntry:
 def list_lib_presets() -> List[LibPresetEntry]:
     """Return all built-in runnable protein presets from `lib/` for GUI & CLI discovery."""
     lib_dir = Path(__file__).resolve().parent
-    psi_wrapper_code = '''"""[lib] 光系统 I PsaC 亚基与双 [4Fe-4S] 电子传递簇 (PDB: 1JB0)
-演示如何通过 AST 安全沙盒直接 `from lib.photosystem import ...` 复用系统预设组件！
+    psi_wrapper_code = '''"""[lib] Photosystem I PsaC Subunit with Twin [4Fe-4S] Clusters (PDB: 1JB0)
+Demonstrates reusing system library presets safely via `from lib.photosystem import ...`!
 """
 
 from core.schema import SupramolecularAssembly
@@ -82,29 +82,29 @@ class PhotosystemI_PsaC_Preset(SupramolecularAssembly):
     specs = [
         (
             "lib::photosystem_ii",
-            "[lib] 光系统 II 放氧复合物 (Photosystem II OEC · Mn₄CaO₅)",
-            "真实蓝藻光系统 II (PDB: 3WU2) 的 D1/CP43 腔面配位核心 + 天然 Mn4CaO5 放氧簇，适合直接测试生物放氧水解或作为重元素改造蓝本。",
+            "[lib] Photosystem II Oxygen-Evolving Complex (PSII OEC · Mn₄CaO₅)",
+            "Authentic cyanobacterial Photosystem II (PDB: 3WU2) D1/CP43 lumenal OEC core with native Mn4CaO5 cubane cluster.",
             lib_dir / "photosystem.py",
             None,
         ),
         (
             "lib::photosystem_i",
-            "[lib] 光系统 I 铁硫反应中心 (Photosystem I PsaC · 2×[4Fe-4S])",
-            "真实蓝藻光系统 I PsaC 全长 80 aa 亚基 (PDB: 1JB0) + 双 [4Fe-4S] 立方烷电子传递簇，并演示 `from lib.photosystem import ...` 复用语法。",
+            "[lib] Photosystem I Iron-Sulfur Center (PSI PsaC · 2×[4Fe-4S])",
+            "Authentic 80-aa cyanobacterial Photosystem I PsaC subunit (PDB: 1JB0) with twin [4Fe-4S] clusters via `from lib.photosystem import ...`.",
             lib_dir / "photosystem.py",
             psi_wrapper_code,
         ),
         (
             "lib::hemoglobin",
-            "[lib] 人类血红蛋白 (Human Hemoglobin HbA · Heme-b FeN₄)",
-            "真实人类成人血红蛋白 (UniProt P69905/P68871, PDB: 1A3N) alpha/beta 亚基全长序列 + 双血红素 Heme-b 铁卟啉活性中心。",
+            "[lib] Human Adult Hemoglobin (HbA · Dual Heme-b FeN₄)",
+            "Authentic human Hemoglobin alpha/beta full-length subunits (UniProt P69905/P68871, PDB: 1A3N) with dual Heme-b FeN4 centers.",
             lib_dir / "hemoglobin.py",
             None,
         ),
         (
             "lib::peptides_rubredoxin",
-            "[lib] 经典自然多肽与红氧还蛋白 (Rubredoxin FeS₄ · GCN4 · Zif268)",
-            "收录真实超嗜热古菌红氧还蛋白 (PDB: 1BRF)、钙调蛋白 EF-hand、GCN4 亮氨酸拉链与 Zif268 锌指等经典多肽结构模体。",
+            "[lib] Canonical Natural Peptides & Rubredoxin (FeS₄ · GCN4 · Zif268)",
+            "Curated hyperthermophilic Rubredoxin (PDB: 1BRF), Calmodulin EF-hand, GCN4 leucine zipper, and Zif268 C2H2 zinc finger.",
             lib_dir / "peptides.py",
             None,
         ),

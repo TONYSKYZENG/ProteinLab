@@ -1,30 +1,30 @@
-"""预设测试床 1：电氧水解催化活性与温/pH/氧化复合耐久测试床."""
+"""Preset Testbed 1: Electro-oxidative hydrolysis activity & T/pH/H2O2 durability."""
 
 TESTBED_META = {
-    "name": "电氧水解活性与复合环境耐久测试",
+    "name": "Hydrolysis Activity & Compound Stress Testbed",
     "description": (
-        "在反应室投加 H2O 底物并并行施加升温、微酸 pH 与微量 H2O2 氧化干扰，"
-        "验证蛋白不解体、不变形，且生成足量 O2 与 H2。"
+        "Places H2O substrate and applies simultaneous warming, mild acidity, and trace H2O2 "
+        "oxidative perturbation; verifies structural integrity and O2/H2 evolution."
     ),
 }
 
 
 def run_testbed(actuator, judge):
-    # 1. 在活性口袋附近放置 H2O 底物
+    # 1. Place H2O substrate near the active pocket
     actuator.place_molecule("H2O", dose=25.0, position=(0.0, 0.0, 0.5))
 
-    # 2. 并行施加环境扰动与微量氧化剂冲击
+    # 2. Apply simultaneous thermal, pH, and mild oxidizer stress
     with actuator.parallel():
         actuator.set_temperature(34.0)
         actuator.set_ph(7.0)
         actuator.place_molecule("H2O2", dose=2.0, position=(2.5, 0.0, 0.0))
         actuator.delay(duration_ns=12.0)
 
-    # 3. 清除残留氧化剂并继续催化演化
+    # 3. Clear residual oxidizer and continue catalytic turnover
     actuator.remove_molecule("H2O2", dose=2.0, position=(2.5, 0.0, 0.0), radius=5.0)
     actuator.delay(duration_ns=10.0)
 
-    # 4. 判定器综合验收 (全部返回 True/False 并回传给引擎)
+    # 4. Judge evaluation (returns True/False signal to engine)
     alive = not judge.is_disintegrated()
     intact = not judge.is_deformed(rmsd_threshold=2.6)
     o2_ok = judge.has_molecule_concentration("O2", op=">=", target=0.5, match_mode="exact")

@@ -9,13 +9,13 @@ singlet oxygen radicals (O*) before oxidative chain scission destroys the scaffo
 
 from __future__ import annotations
 
-HYDROLYSIS_TEMPLATE_CODE = '''"""关卡一：吉赫兹电脉冲辅助电氧水解与仿生放氧催化剂 (Hydrolysis Catalyst)
-设计目标：
-1. 构建稳定折叠的亲/疏水两亲性多肽骨架，避免疏水暴露或空间碰撞导致的不可逆团聚沉淀。
-2. 合理排布 Os/Ir/W（或 Mn/Ca）重金属催化簇与螯合位点（H/C/D/E + 硫代加固）。
-3. 配置氧原子排杂通道（oxygen_exhaust_channel），及时排出 O-H 断键产生的单线态氧自由基 O*。
-4. 调节吉赫兹（GHz）方波脉冲频率与局域电场强度，最大化 O2/H2 催化析出速率。
-提示：尝试修改频率、电场强度、疏水序列（如全换成 LLLLL...）或关闭排杂通道，观察不可逆失效！
+HYDROLYSIS_TEMPLATE_CODE = '''"""Scenario 1: GHz Pulsed Electro-Oxidative Water Hydrolysis & Biomimetic OEC Catalyst
+Design Goals:
+1. Build a stably folded amphipathic polypeptide scaffold avoiding hydrophobic collapse or steric clashes.
+2. Arrange Os/Ir/W (or Mn/Ca) catalytic metal clusters with chelating residues (H/C/D/E + thio_sites).
+3. Configure an oxygen_exhaust_channel to evacuate singlet oxygen radicals (O*) from O-H cleavage.
+4. Tune GHz square-wave frequency and local electric field to maximize O2/H2 catalytic evolution.
+Tip: Try mutating the sequence to all-hydrophobic (e.g., LLLLL...) or disabling the exhaust channel to observe irreversible failure!
 """
 
 from core.schema import (
@@ -29,7 +29,7 @@ from core.schema import (
 
 class HelixChelatorNorth(PeptideDomain):
     name = "HelixChelatorNorth"
-    # 两亲性 alpha-螺旋，富含 His/Cys/Asp/Glu 金属螯合残基与带电亲水外表面
+    # Amphipathic alpha-helix enriched in His/Cys/Asp/Glu chelators and charged exterior
     sequence = "MDEELKKHCAKDLHEELKKHCEKDLKKAA"
     position = (0.0, 5.2, 0.0)
     euler_angles = (0.0, 90.0, 0.0)
@@ -105,11 +105,11 @@ class BiomimeticOECDesign(SupramolecularAssembly):
 
 SCENARIO_HYDROLYSIS = {
     "id": "hydrolysis",
-    "title": "关卡一：电氧水解与仿生放氧催化剂 (GHz Hydrolysis)",
+    "title": "Scenario 1: GHz Electro-Oxidative Hydrolysis & Biomimetic OEC",
     "description": (
-        "常规科研探索关卡：利用 Os/Ir/W/Mn 重元素金属簇与两亲性多肽配体，"
-        "在吉赫兹方波电脉冲辅助下削弱水分子 O-H 键级，实现高活性放氧/产氢催化，"
-        "同时通过氧排杂通道防止单线态氧自由基 O* 氧化解体。"
+        "Standard research exploration: pair Os/Ir/W/Mn clusters with amphipathic peptide "
+        "ligands under GHz square-wave pulses to weaken water O-H bonds, drive O2/H2 "
+        "evolution, and evacuate singlet O* radicals via exhaust channels."
     ),
     "template_code": HYDROLYSIS_TEMPLATE_CODE,
     "default_dt_hint": "+10 ns",
