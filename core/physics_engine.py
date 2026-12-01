@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import copy
 import math
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -174,6 +175,10 @@ class ProteinLockedInTestbedError(RuntimeError):
     """Raised when attempting to operate on a protein after it was dropped into a Testbed."""
 
 
+class EnginePausedError(RuntimeError):
+    """Raised when a simulation step is requested while the physics engine is paused."""
+
+
 class ProteinPhysicsEngine:
     """Pause-on-Thought physical, electronic, and quantum simulation kernel."""
 
@@ -188,6 +193,44 @@ class ProteinPhysicsEngine:
         self._last_testbed_result: Optional[Any] = None
         self._testbed_history: List[Any] = []
         self._testbed_signal_callbacks: List[Callable[[Any], None]] = []
+        self._lock = threading.RLock()
+        self._paused = False
+        self._pause_cond = threading.Condition(self._lock)
+
+    # ------------------------------------------------------------------
+    # Engine Pause / Resume & Synchronization API
+    # ------------------------------------------------------------------
+
+    @property
+    def is_paused(self) -> bool:
+        with self._lock:
+            return self._paused
+
+    def pause(self) -> Dict[str, Any]:
+        """Pause the background physics engine (blocks new synthesis/time steps)."""
+        with self._lock:
+            self._paused = True
+            return {"paused": True, "sim_time_fs": self.sim_time_fs}
+
+    def resume(self) -> Dict[str, Any]:
+        """Resume the background physics engine and notify any waiting threads."""
+        with self._pause_cond:
+            self._paused = False
+            self._pause_cond.notify_all()
+            return {"paused": False, "sim_time_fs": self.sim_time_fs}
+
+    def wait_if_paused(self, timeout: Optional[float] = None) -> bool:
+        """Block until engine is resumed; returns True if unpaused, False on timeout."""
+        with self._pause_cond:
+            if not self._paused:
+                return True
+            return self._pause_cond.wait_for(lambda: not self._paused, timeout=timeout)
+
+    def _ensure_not_paused(self) -> None:
+        if self._paused:
+            raise EnginePausedError(
+                "Physics engine is currently PAUSED. Call resume() before advancing or synthesizing."
+            )
 
     @property
     def remaining_batches(self) -> int:
@@ -245,9 +288,11 @@ class ProteinPhysicsEngine:
         """Internal hook used exclusively by Testbed chamber to step locked protein physics."""
         if dt_fs <= 0.0:
             return
-        self.sim_time_fs += float(dt_fs)
-        alq.elapsed_fs += float(dt_fs)
-        self._step_aliquot_physics(alq, float(dt_fs))
+        with self._lock:
+            self._ensure_not_paused()
+            self.sim_time_fs += float(dt_fs)
+            alq.elapsed_fs += float(dt_fs)
+            self._step_aliquot_physics(alq, float(dt_fs))
 
     def receive_testbed_signal(self, result: Any) -> None:
         """Receive final PASS/FAIL signal from TestbedRunner and notify subscribers."""
@@ -285,50 +330,52 @@ class ProteinPhysicsEngine:
         Consumes 1 synthesis batch from budget. Advances simulation clock by
         10 ns (1e7 fs) to represent expression, chelation, and initial folding.
         """
-        if self.used_batches >= self.max_batches:
-            raise BudgetExhaustedError(
-                f"Synthesis budget exhausted ({self.used_batches}/{self.max_batches} batches used). "
-                "Reset experiment budget to start a new campaign."
-            )
-        if num_aliquots < 1 or num_aliquots > 12:
-            raise ValueError("num_aliquots must be between 1 and 12.")
+        with self._lock:
+            self._ensure_not_paused()
+            if self.used_batches >= self.max_batches:
+                raise BudgetExhaustedError(
+                    f"Synthesis budget exhausted ({self.used_batches}/{self.max_batches} batches used). "
+                    "Reset experiment budget to start a new campaign."
+                )
+            if num_aliquots < 1 or num_aliquots > 12:
+                raise ValueError("num_aliquots must be between 1 and 12.")
 
-        self.used_batches += 1
-        self._batch_counter += 1
-        batch_id = f"B{self._batch_counter:02d}"
+            self.used_batches += 1
+            self._batch_counter += 1
+            batch_id = f"B{self._batch_counter:02d}"
 
-        # Advance physical clock discretely for synthesis & initial equilibration
-        self.sim_time_fs += 1.0e7  # +10 ns equilibration
+            # Advance physical clock discretely for synthesis & initial equilibration
+            self.sim_time_fs += 1.0e7  # +10 ns equilibration
 
-        # Compute base physical assembly using ASE + Biopython + tblite/SciPy + QuTiP
-        base_state = self._evaluate_initial_synthesis(config)
+            # Compute base physical assembly using ASE + Biopython + tblite/SciPy + QuTiP
+            base_state = self._evaluate_initial_synthesis(config)
 
-        created_ids: List[str] = []
-        for idx in range(1, num_aliquots + 1):
-            aliquot_id = f"{batch_id}-T{idx:02d}"
-            aliquot_state = copy.deepcopy(base_state)
-            # Small realistic tube-to-tube stochastic heterogeneity
-            aliquot_state.active_pocket_rmsd_angstrom = max(
-                0.35,
-                aliquot_state.active_pocket_rmsd_angstrom
-                + float(self._rng.normal(0.0, 0.04)),
-            )
-            aliquot_state.apparent_tm_c += float(self._rng.normal(0.0, 0.35))
-            aliquot_state.current_snapshot = self._build_visual_snapshot(
-                config, aliquot_state, phase_rad=0.0
-            )
-            self._aliquots[aliquot_id] = Aliquot(
-                aliquot_id=aliquot_id,
-                batch_id=batch_id,
-                config=config,
-                status="ACTIVE",
-                created_at_fs=self.sim_time_fs,
-                elapsed_fs=0.0,
-                _state=aliquot_state,
-            )
-            created_ids.append(aliquot_id)
+            created_ids: List[str] = []
+            for idx in range(1, num_aliquots + 1):
+                aliquot_id = f"{batch_id}-T{idx:02d}"
+                aliquot_state = copy.deepcopy(base_state)
+                # Small realistic tube-to-tube stochastic heterogeneity
+                aliquot_state.active_pocket_rmsd_angstrom = max(
+                    0.35,
+                    aliquot_state.active_pocket_rmsd_angstrom
+                    + float(self._rng.normal(0.0, 0.04)),
+                )
+                aliquot_state.apparent_tm_c += float(self._rng.normal(0.0, 0.35))
+                aliquot_state.current_snapshot = self._build_visual_snapshot(
+                    config, aliquot_state, phase_rad=0.0
+                )
+                self._aliquots[aliquot_id] = Aliquot(
+                    aliquot_id=aliquot_id,
+                    batch_id=batch_id,
+                    config=config,
+                    status="ACTIVE",
+                    created_at_fs=self.sim_time_fs,
+                    elapsed_fs=0.0,
+                    _state=aliquot_state,
+                )
+                created_ids.append(aliquot_id)
 
-        return created_ids
+            return created_ids
 
     def advance_time(
         self,
@@ -343,30 +390,32 @@ class ProteinPhysicsEngine:
         if dt_fs <= 0:
             raise ValueError("dt_fs must be positive.")
 
-        if aliquot_ids is not None:
-            targets = [self._get_aliquot(aid) for aid in aliquot_ids]
+        with self._lock:
+            self._ensure_not_paused()
+            if aliquot_ids is not None:
+                targets = [self._get_aliquot(aid) for aid in aliquot_ids]
+                for alq in targets:
+                    if alq.locked_in_testbed:
+                        raise ProteinLockedInTestbedError(
+                            f"Aliquot '{alq.aliquot_id}' is locked in a Testbed and cannot be externally manipulated."
+                        )
+            else:
+                targets = [a for a in self._aliquots.values() if not a.locked_in_testbed]
+
+            self.sim_time_fs += float(dt_fs)
+            updated = 0
             for alq in targets:
-                if alq.locked_in_testbed:
-                    raise ProteinLockedInTestbedError(
-                        f"Aliquot '{alq.aliquot_id}' is locked in a Testbed and cannot be externally manipulated."
-                    )
-        else:
-            targets = [a for a in self._aliquots.values() if not a.locked_in_testbed]
+                if alq.status != "ACTIVE" or alq.locked_in_testbed:
+                    continue
+                alq.elapsed_fs += float(dt_fs)
+                self._step_aliquot_physics(alq, float(dt_fs))
+                updated += 1
 
-        self.sim_time_fs += float(dt_fs)
-        updated = 0
-        for alq in targets:
-            if alq.status != "ACTIVE" or alq.locked_in_testbed:
-                continue
-            alq.elapsed_fs += float(dt_fs)
-            self._step_aliquot_physics(alq, float(dt_fs))
-            updated += 1
-
-        return {
-            "sim_time_fs": self.sim_time_fs,
-            "dt_fs": float(dt_fs),
-            "updated_aliquots": updated,
-        }
+            return {
+                "sim_time_fs": self.sim_time_fs,
+                "dt_fs": float(dt_fs),
+                "updated_aliquots": updated,
+            }
 
     # ------------------------------------------------------------------
     # Internal Accessors (used by instruments.py and optional Debug HUD)

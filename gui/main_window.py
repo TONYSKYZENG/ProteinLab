@@ -274,6 +274,7 @@ class ProteinLabMainWindow(QMainWindow):
         self._testbed_editor_dlg: Optional[object] = None
         self._task_editor_dlg: Optional[object] = None
         self._allow_usr_scan = True
+        self.net_api_server = None
 
         self._build_layout()
         self._wire_signals()
@@ -282,6 +283,9 @@ class ProteinLabMainWindow(QMainWindow):
         self._reload_testbeds()
         self._reload_tasks()
         self._sync_status_and_views()
+
+        # Start Network API (WS 8190 / TCP 8191 / UDP Beacon 8192) unless disabled
+        self._start_net_api_server()
 
         self.instrument_panel.append_log(
             "ProteinLab 仿真引擎就绪 (支持从顶部加载多周期 Task 任务，或在自由模式下合成产物并一键投入 Testbed)。",
@@ -634,6 +638,11 @@ class ProteinLabMainWindow(QMainWindow):
 
         self._sync_task_cycle_ui()
         self._sync_status_and_views()
+        if self.net_api_server is not None:
+            if entry.net_api_blacklist:
+                self.net_api_server.controller.security.set_blacklist(entry.net_api_blacklist)
+            if entry.net_api_mode:
+                self.net_api_server.controller.security.set_mode(entry.net_api_mode)
         env = self.active_task_session.get_environment_summary()
         self.instrument_panel.append_log(
             f"========== [已加载任务: {entry.name}] ==========\n"
@@ -959,6 +968,36 @@ class ProteinLabMainWindow(QMainWindow):
             available_aliquots=self.engine.available_aliquot_count,
         )
         self._refresh_selected_aliquot_view()
+
+    def _start_net_api_server(self) -> None:
+        import os
+
+        if os.environ.get("PROTEINLAB_DISABLE_NET_API") == "1":
+            return
+        try:
+            from net_api.server import NetAPIServerManager
+
+            # Use port=0 in offscreen tests if PROTEINLAB_NET_API_EPHEMERAL=1
+            ephemeral = os.environ.get("PROTEINLAB_NET_API_EPHEMERAL") == "1"
+            self.net_api_server = NetAPIServerManager(
+                main_window=self,
+                host="127.0.0.1",
+                ws_port=0 if ephemeral else 8190,
+                tcp_port=0 if ephemeral else 8191,
+                udp_port=0 if ephemeral else 8192,
+                mode="user",
+            )
+            self.net_api_server.start()
+        except Exception as exc:
+            self.instrument_panel.append_log(f"[NetAPI 启动跳过] {exc}", level="warn")
+
+    def closeEvent(self, event) -> None:
+        if self.net_api_server is not None:
+            try:
+                self.net_api_server.stop()
+            except Exception:
+                pass
+        super().closeEvent(event)
 
     def _refresh_selected_aliquot_view(self) -> None:
         aid = self.instrument_panel.current_aliquot_id()

@@ -74,11 +74,23 @@ ProteinLab/
 │   ├── loader.py               # 扫描 task/presets/ 与 usr/task/ 普通 Python 任务
 │   ├── visual_editor.py        # PyQt5 拖框可视化 Task 编辑器（实时生成 Task Python 代码）
 │   └── presets/                # 内置预设多周期任务（绿色放氧催化剂验收、太赫兹双级镊 p-p 聚变极限挑战）
+├── net_api/                    # 多线程网络 API 子系统（UDP '我在这里'、TCP、WebSocket、JSON/Plain、编码文件工具、特权/用户黑名单）
+│   ├── __init__.py
+│   ├── protocol.py             # JSON 与 Plain 双形态请求解析与响应格式化
+│   ├── security.py             # 特权模式 (无检查) vs 用户模式 (Python 黑名单，支持 Task 指定)
+│   ├── file_tools.py           # usr/tmp/ 读写改查插 + lib/doc/task/testbed 只读检索
+│   ├── controller.py           # 线程安全 RLock 控制器（GUI 全功能 + 引擎暂停/继续）
+│   ├── udp_beacon.py           # UDP '我在这里' 发现广播与无连接 API
+│   ├── tcp_server.py           # 多线程 TCP 服务器
+│   ├── ws_server.py            # 多线程 RFC 6455 WebSocket 服务器
+│   ├── server.py               # NetAPIServerManager 统一启停
+│   └── black_list/             # 用户模式 Python 黑名单预设（也支持 usr/net_api/black_list/）
 ├── tests/
 │   ├── test_engine_and_gui.py  # 核心引擎、AST 沙盒、仪器、lib 预设与 PyQt5 端到端测试
 │   ├── test_testbed.py         # Testbed 锁闭、并行执行、模糊/精确判定、可视化编辑器与一键测试验收集
-│   └── test_task_and_core_ops.py # 统一 core.lab_ops、Task 物料约束/多周期/环境继承与回归/可视化编辑器验收集
-└── usr/                        # 用户自定义设计类、usr/testbed/ 与 usr/task/ 目录（被 .gitignore 忽略）
+│   ├── test_task_and_core_ops.py # 统一 core.lab_ops、Task 物料约束/多周期/环境继承与回归/可视化编辑器验收集
+│   └── test_net_api.py         # 网络 API（UDP/TCP/WS、JSON/Plain、并发锁、编码文件工具、暂停继续、特权/黑名单）验收集
+└── usr/                        # 用户自定义设计类、usr/testbed/、usr/task/、usr/tmp/、usr/net_api/black_list/（被 .gitignore 忽略）
 ```
 
 ---

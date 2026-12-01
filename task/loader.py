@@ -25,6 +25,8 @@ class TaskEntry:
     constraints: MaterialConstraints = field(default_factory=MaterialConstraints)
     cycles: List[TaskCycleSpec] = field(default_factory=list)
     setup_initial_fn: Optional[Callable[[Any], None]] = None
+    net_api_blacklist: Optional[str] = None
+    net_api_mode: Optional[str] = None
     error: Optional[str] = None
 
     @property
@@ -111,6 +113,8 @@ def load_task_file(file_path: Path, source_kind: str = "preset") -> TaskEntry:
         desc = str(meta.get("description", ""))
         scenario_id = str(meta.get("scenario_id", "hydrolysis"))
         starter = str(meta.get("starter_template", scenario_id))
+        net_bl = getattr(module, "NET_API_BLACKLIST", None) or meta.get("net_api_blacklist")
+        net_mode = getattr(module, "NET_API_MODE", None) or meta.get("net_api_mode")
 
         return TaskEntry(
             key=f"{source_kind}::{file_path.name}",
@@ -124,6 +128,8 @@ def load_task_file(file_path: Path, source_kind: str = "preset") -> TaskEntry:
             constraints=constraints,
             cycles=cycles,
             setup_initial_fn=setup_fn,
+            net_api_blacklist=str(net_bl) if net_bl else None,
+            net_api_mode=str(net_mode) if net_mode else None,
         )
     except Exception as exc:
         return TaskEntry(
