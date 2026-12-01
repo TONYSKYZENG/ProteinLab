@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
 )
 
 from core.instruments import InstrumentOperationError, InstrumentSuite
+from core.lab_ops import LabOperations, ReactionChamber
 from core.physics_engine import (
     AliquotNotFoundError,
     BudgetExhaustedError,
@@ -38,6 +39,12 @@ from gui.instrument_panel import InstrumentPanel
 from gui.viewport_3d import Viewport3DPanel, format_sim_time
 from lib import list_lib_presets
 from scenarios import SCENARIO_HYDROLYSIS, SCENARIO_PP_FUSION
+from task.loader import TaskEntry, scan_tasks
+from task.runtime import (
+    MaterialConstraintViolationError,
+    TaskLifecycleError,
+    TaskSession,
+)
 from testbed.loader import TestbedEntry, scan_testbeds
 from testbed.runtime import TestbedExecutionError, TestbedRunResult, TestbedRunner
 
@@ -217,6 +224,24 @@ QCheckBox {
     spacing: 6px;
     color: #cbd5e1;
 }
+QTabWidget::pane {
+    border: 1px solid #1e293b;
+    background-color: #111a28;
+    border-radius: 6px;
+}
+QTabBar::tab {
+    background-color: #0f172a;
+    color: #94a3b8;
+    border: 1px solid #1e293b;
+    padding: 5px 10px;
+    border-top-left-radius: 5px;
+    border-top-right-radius: 5px;
+}
+QTabBar::tab:selected {
+    background-color: #1e293b;
+    color: #38bdf8;
+    font-weight: bold;
+}
 QStatusBar {
     background-color: #0f172a;
     color: #94a3b8;
@@ -237,8 +262,17 @@ class ProteinLabMainWindow(QMainWindow):
         self.engine = ProteinPhysicsEngine(max_batches=5)
         self.instruments = InstrumentSuite(self.engine)
         self.testbed_runner = TestbedRunner(self.engine)
+        # Standalone free-mode chamber + LabOperations (replaced by TaskSession when a Task is loaded)
+        self._free_chamber = ReactionChamber(engine=None, aliquot=None, temp_c=25.0, ph=7.4)
+        self._free_ops = LabOperations(self._free_chamber, instruments=self.instruments)
+        self._free_initial_snap = self._free_chamber.snapshot()
+
         self._testbed_entries: Dict[str, TestbedEntry] = {}
+        self._task_entries: Dict[str, TaskEntry] = {}
+        self.active_task_session: Optional[TaskSession] = None
+
         self._testbed_editor_dlg: Optional[object] = None
+        self._task_editor_dlg: Optional[object] = None
         self._allow_usr_scan = True
 
         self._build_layout()
@@ -246,10 +280,11 @@ class ProteinLabMainWindow(QMainWindow):
         self.engine.register_testbed_signal_callback(self._on_engine_testbed_signal)
         self._reload_templates(preserve_code=False)
         self._reload_testbeds()
+        self._reload_tasks()
         self._sync_status_and_views()
 
         self.instrument_panel.append_log(
-            "ProteinLab 仿真引擎就绪 (Pause-on-Thought 模式：思考与编辑代码期间物理时钟完全冻结；支持一键投入 Testbed 验收)。",
+            "ProteinLab 仿真引擎就绪 (支持从顶部加载多周期 Task 任务，或在自由模式下合成产物并一键投入 Testbed)。",
             level="ok",
         )
 
@@ -259,17 +294,51 @@ class ProteinLabMainWindow(QMainWindow):
         root_layout.setContentsMargins(6, 6, 6, 4)
         root_layout.setSpacing(6)
 
-        # Top Testbed One-Click Strip
+        # Top Mission Control Strip (Row 1: Task Loader | Row 2: Testbed & One-Click Test)
         tb_bar = QFrame(container)
         tb_bar.setObjectName("StatusBarFrame")
-        tb_layout = QHBoxLayout(tb_bar)
-        tb_layout.setContentsMargins(10, 6, 10, 6)
+        bar_v = QVBoxLayout(tb_bar)
+        bar_v.setContentsMargins(10, 6, 10, 6)
+        bar_v.setSpacing(5)
+
+        # Row 1: Task loading & cycle status
+        task_row = QHBoxLayout()
+        task_row.setSpacing(8)
+        task_lbl = QLabel("任务加载 (Task):")
+        task_lbl.setStyleSheet("color: #38bdf8; font-weight: bold;")
+        self.task_combo = QComboBox()
+        self.task_combo.setMinimumWidth(290)
+
+        self.btn_load_task = QPushButton("加载/启动任务")
+        self.btn_load_task.setObjectName("PrimaryButton")
+        self.btn_load_task.setStyleSheet("padding: 5px 12px; font-size: 12px;")
+
+        self.btn_refresh_tasks = QPushButton("刷新任务")
+        self.btn_refresh_tasks.setObjectName("SecondaryButton")
+
+        self.btn_open_task_editor = QPushButton("可视化编辑 Task")
+        self.btn_open_task_editor.setObjectName("AccentButton")
+
+        self.task_status_label = QLabel("当前模式: 自由探索 (未加载 Task 约束)")
+        self.task_status_label.setStyleSheet("color: #fbbf24; font-size: 11.5px; font-weight: bold;")
+
+        task_row.addWidget(task_lbl)
+        task_row.addWidget(self.task_combo)
+        task_row.addWidget(self.btn_load_task)
+        task_row.addWidget(self.btn_refresh_tasks)
+        task_row.addWidget(self.btn_open_task_editor)
+        task_row.addSpacing(8)
+        task_row.addWidget(self.task_status_label, stretch=1)
+        bar_v.addLayout(task_row)
+
+        # Row 2: Testbed selector + One-Click Test + Engine Signal
+        tb_layout = QHBoxLayout()
         tb_layout.setSpacing(8)
 
-        tb_title = QLabel("Testbed 验收子系统:")
+        tb_title = QLabel("Testbed 验收:")
         tb_title.setStyleSheet("color: #c4b5fd; font-weight: bold;")
         self.testbed_combo = QComboBox()
-        self.testbed_combo.setMinimumWidth(320)
+        self.testbed_combo.setMinimumWidth(290)
 
         self.btn_refresh_testbeds = QPushButton("刷新 Testbed")
         self.btn_refresh_testbeds.setObjectName("SecondaryButton")
@@ -280,7 +349,7 @@ class ProteinLabMainWindow(QMainWindow):
         self.btn_one_click_test = QPushButton("⚡ 一键测试 (丢进 Testbed)")
         self.btn_one_click_test.setObjectName("OneClickTestButton")
         self.btn_one_click_test.setToolTip(
-            "将当前选中的产物样品管投入所选 Testbed；投入后该蛋白质将永久锁定不可再操作，并在测试结束后向引擎返回 PASS/FAIL 信号。"
+            "将当前选中的产物样品管投入当前周期指定的 Testbed；投入后该蛋白质永久锁定，并在结束后向引擎返回 PASS/FAIL 信号。"
         )
 
         self.testbed_signal_badge = QLabel("引擎信号: [未测试]")
@@ -293,6 +362,8 @@ class ProteinLabMainWindow(QMainWindow):
         tb_layout.addWidget(self.btn_one_click_test)
         tb_layout.addSpacing(8)
         tb_layout.addWidget(self.testbed_signal_badge)
+        bar_v.addLayout(tb_layout)
+
         root_layout.addWidget(tb_bar)
 
         # Three-column workbench splitter
@@ -311,10 +382,13 @@ class ProteinLabMainWindow(QMainWindow):
 
         self.status_bar = QStatusBar(self)
         self.setStatusBar(self.status_bar)
-        self.status_bar.showMessage("Ready · 纯本地物理内核 (ASE + Biopython + tblite/SciPy + QuTiP) + Testbed 子系统")
+        self.status_bar.showMessage("Ready · 统一核心库 (core.lab_ops) + Task 多周期引擎 + Testbed 验收子系统")
 
     def _wire_signals(self) -> None:
-        # Top Testbed strip
+        # Top Task & Testbed strip
+        self.btn_load_task.clicked.connect(self._handle_load_selected_task)
+        self.btn_refresh_tasks.clicked.connect(self._reload_tasks)
+        self.btn_open_task_editor.clicked.connect(self._handle_open_task_editor)
         self.btn_refresh_testbeds.clicked.connect(self._reload_testbeds)
         self.btn_open_tb_editor.clicked.connect(self._handle_open_testbed_editor)
         self.btn_one_click_test.clicked.connect(self._handle_one_click_test)
@@ -330,14 +404,22 @@ class ProteinLabMainWindow(QMainWindow):
         # Middle panel -> Debug toggle
         self.viewport_panel.debug_toggled.connect(lambda _: self._refresh_selected_aliquot_view())
 
-        # Right panel -> Instruments
+        # Right panel -> Core Lab Ops (Instruments + Free Environment Ops)
         self.instrument_panel.aliquot_selected.connect(lambda _: self._refresh_selected_aliquot_view())
-        self.instrument_panel.run_dls_requested.connect(lambda aid: self._run_instrument("DLS", self.instruments.run_dls, aid))
-        self.instrument_panel.run_cd_requested.connect(lambda aid: self._run_instrument("CD", self.instruments.run_cd_spectroscopy, aid))
-        self.instrument_panel.run_dsf_requested.connect(lambda aid: self._run_instrument("DSF", self.instruments.run_dsf_melt, aid))
+        self.instrument_panel.run_dls_requested.connect(lambda aid: self._run_instrument_via_core("dls", aid))
+        self.instrument_panel.run_cd_requested.connect(lambda aid: self._run_instrument_via_core("cd", aid))
+        self.instrument_panel.run_dsf_requested.connect(lambda aid: self._run_instrument_via_core("dsf", aid))
         self.instrument_panel.run_activity_requested.connect(self._handle_activity_assay)
-        self.instrument_panel.run_gcms_requested.connect(lambda aid: self._run_instrument("GC-MS", self.instruments.run_gas_chromatography_ms, aid))
-        self.instrument_panel.run_gamma_requested.connect(lambda aid: self._run_instrument("Gamma-HPGe", self.instruments.run_gamma_spectrometer, aid))
+        self.instrument_panel.run_gcms_requested.connect(lambda aid: self._run_instrument_via_core("gcms", aid))
+        self.instrument_panel.run_gamma_requested.connect(lambda aid: self._run_instrument_via_core("gamma", aid))
+
+        self.instrument_panel.env_set_temp_ph_requested.connect(self._handle_env_set_temp_ph)
+        self.instrument_panel.env_place_molecule_requested.connect(self._handle_env_place_mol)
+        self.instrument_panel.env_remove_molecule_requested.connect(self._handle_env_remove_mol)
+        self.instrument_panel.env_particle_source_requested.connect(self._handle_env_particle)
+        self.instrument_panel.env_ray_source_requested.connect(self._handle_env_ray)
+        self.instrument_panel.env_delay_requested.connect(self._handle_env_delay)
+        self.instrument_panel.env_revert_initial_requested.connect(self._handle_env_revert)
 
     # ------------------------------------------------------------------
     # Template & usr/ Scanner Slots
@@ -433,7 +515,14 @@ class ProteinLabMainWindow(QMainWindow):
             return
 
         try:
-            aliquot_ids = self.instruments.synthesize_batch(config, num_aliquots=5)
+            if self.active_task_session is not None:
+                aliquot_ids = self.active_task_session.synthesize_assembly(config)
+            else:
+                aliquot_ids = self.instruments.synthesize_batch(config, num_aliquots=5)
+        except MaterialConstraintViolationError as exc:
+            self.instrument_panel.append_log(f"[任务物料约束拦截] {exc}", level="error")
+            QMessageBox.warning(self, "违反任务物料约束", str(exc))
+            return
         except BudgetExhaustedError as exc:
             self.instrument_panel.append_log(f"[预算耗尽] {exc}", level="error")
             QMessageBox.warning(self, "实验预算耗尽", str(exc))
@@ -441,7 +530,7 @@ class ProteinLabMainWindow(QMainWindow):
 
         self.instrument_panel.append_log(
             f"[合成完毕] 组装 '{config.name}' (场景={config.scenario_id}) -> "
-            f"分装 5 支独立样品管: {', '.join(aliquot_ids)} (时钟推进 +10 ns，随后冻结)。",
+            f"分装 {len(aliquot_ids)} 支独立样品管: {', '.join(aliquot_ids)} (时钟推进 +10 ns，随后冻结)。",
             level="ok",
         )
         self.instrument_panel.update_aliquot_list(self.engine.list_aliquots(), select_id=aliquot_ids[0])
@@ -466,7 +555,13 @@ class ProteinLabMainWindow(QMainWindow):
         self._sync_status_and_views()
 
     def _handle_reset_budget(self) -> None:
+        if self.active_task_session is not None:
+            # Reload current task cleanly on reset
+            self._handle_load_selected_task()
+            return
+        self.engine.max_batches = 5
         self.engine.reset_experiment_budget()
+        self._free_chamber.restore(self._free_initial_snap)
         self.instrument_panel.clear_display()
         self.viewport_panel.render_snapshot(None)
         self.viewport_panel.update_debug_ground_truth(None)
@@ -477,6 +572,208 @@ class ProteinLabMainWindow(QMainWindow):
             level="warn",
         )
         self.status_bar.showMessage("实验预算已重置 · 物理时钟归零")
+
+    # ------------------------------------------------------------------
+    # Task Subsystem Slots (Load, Scan, Visual Editor, Free Lab Ops)
+    # ------------------------------------------------------------------
+
+    def _reload_tasks(self) -> None:
+        prev_key = self.task_combo.currentData()
+        self.task_combo.clear()
+        self._task_entries.clear()
+
+        self.task_combo.addItem("[自由探索模式 · 无 Task 物料约束]", "__FREE__")
+        entries = scan_tasks(include_usr=True, create_usr_dir=True)
+        for entry in entries:
+            if entry.is_valid:
+                self._task_entries[entry.key] = entry
+                self.task_combo.addItem(entry.name, entry.key)
+            else:
+                self.instrument_panel.append_log(
+                    f"[Task 加载失败] {entry.file_path.name}: {entry.error}",
+                    level="warn",
+                )
+
+        if prev_key:
+            idx = self.task_combo.findData(prev_key)
+            if idx >= 0:
+                self.task_combo.setCurrentIndex(idx)
+
+    def _handle_load_selected_task(self) -> None:
+        key = self.task_combo.currentData()
+        if not key or key == "__FREE__":
+            self.active_task_session = None
+            self.engine.max_batches = 5
+            self.engine.reset_experiment_budget()
+            self._free_chamber.restore(self._free_initial_snap)
+            self.testbed_combo.setEnabled(True)
+            self.instrument_panel.clear_display()
+            self.instrument_panel.update_cycle_report(None)
+            self._set_signal_badge(None)
+            self._sync_status_and_views()
+            self.instrument_panel.append_log("[模式切换] 已切换至自由探索模式（无物料约束，可任选 Testbed）。", level="info")
+            return
+
+        entry = self._task_entries.get(key)
+        if entry is None:
+            return
+
+        self.active_task_session = entry.create_session(
+            engine=self.engine,
+            instruments=self.instruments,
+            testbed_runner=self.testbed_runner,
+        )
+        self.instrument_panel.clear_display()
+        self.viewport_panel.render_snapshot(None)
+        self._set_signal_badge(None)
+
+        # Auto-select task's starter template in the code editor if present
+        idx_tpl = self.code_panel.scenario_combo.findData(entry.starter_template)
+        if idx_tpl >= 0:
+            self.code_panel.scenario_combo.setCurrentIndex(idx_tpl)
+
+        self._sync_task_cycle_ui()
+        self._sync_status_and_views()
+        env = self.active_task_session.get_environment_summary()
+        self.instrument_panel.append_log(
+            f"========== [已加载任务: {entry.name}] ==========\n"
+            f"  物料约束: {entry.constraints.summary_text()}\n"
+            f"  初始环境: T={env['temp_c']}°C, pH={env['ph']}, 分子={env['molecules']}\n"
+            f"  总计 {len(entry.cycles)} 个自由交互-Testbed 周期，当前第 1 周期 -> {entry.cycles[0].testbed}",
+            level="ok",
+        )
+        self.status_bar.showMessage(f"任务已加载: {entry.name} · 当前周期 1/{len(entry.cycles)}")
+
+    def _sync_task_cycle_ui(self) -> None:
+        sess = self.active_task_session
+        if sess is None:
+            self.task_status_label.setText("当前模式: 自由探索 (未加载 Task 约束)")
+            self.testbed_combo.setEnabled(True)
+            self.instrument_panel.update_environment_summary(
+                {
+                    "temp_c": round(self._free_chamber.temp_c, 2),
+                    "ph": round(self._free_chamber.ph, 2),
+                    "molecules": self._free_chamber.total_concentrations(),
+                }
+            )
+            self.instrument_panel.update_cycle_report(None)
+            return
+
+        self.instrument_panel.update_environment_summary(sess.get_environment_summary())
+        self.instrument_panel.update_cycle_report(sess.get_summary())
+
+        if sess.is_completed:
+            s = sess.get_summary()
+            self.task_status_label.setText(
+                f"任务已完成 ({s['passed_cycles']}/{s['total_cycles']} PASS) | {sess.constraints.summary_text()}"
+            )
+            self.testbed_combo.setEnabled(False)
+        else:
+            cyc = sess.current_cycle
+            assert cyc is not None
+            self.task_status_label.setText(
+                f"周期 {sess.current_cycle_index + 1}/{sess.total_cycles}: {cyc.name} | {sess.constraints.summary_text()}"
+            )
+            # Lock & point Testbed combo to the current cycle's designated Testbed
+            idx = self.testbed_combo.findData(cyc.testbed)
+            if idx >= 0:
+                self.testbed_combo.setCurrentIndex(idx)
+            self.testbed_combo.setEnabled(False)
+
+    def _handle_open_task_editor(self) -> None:
+        if self._task_editor_dlg is None:
+            from task.visual_editor import TaskVisualEditorDialog
+
+            self._task_editor_dlg = TaskVisualEditorDialog(self)
+            self._task_editor_dlg.setStyleSheet(DARK_SCIENTIFIC_QSS)
+            self._task_editor_dlg.task_saved.connect(self._on_visual_task_saved)
+        self._task_editor_dlg.show()
+        self._task_editor_dlg.raise_()
+        self._task_editor_dlg.activateWindow()
+
+    def _on_visual_task_saved(self, saved_path: str) -> None:
+        self._reload_tasks()
+        self.instrument_panel.append_log(
+            f"[Task 可视化生成] 新任务已保存到 {saved_path} 并已加载到任务列表。",
+            level="ok",
+        )
+
+    # --- Unified Core Free-Interaction Lab Ops Helpers ---
+
+    def _active_lab_ops(self, bind_selected_aliquot: bool = True) -> LabOperations:
+        aid = self.instrument_panel.current_aliquot_id() if bind_selected_aliquot else ""
+        # Only bind unlocked active aliquots; if locked/none, operate on chamber state alone
+        valid_aid = None
+        if aid:
+            try:
+                alq = self.engine._get_aliquot(aid)
+                if not alq.locked_in_testbed and alq.status == "ACTIVE":
+                    valid_aid = aid
+            except AliquotNotFoundError:
+                valid_aid = None
+
+        if self.active_task_session is not None:
+            return self.active_task_session.get_free_ops(aliquot_id=valid_aid)
+        if valid_aid is not None:
+            self._free_chamber.engine = self.engine
+            self._free_chamber.bind_aliquot(self.engine._get_aliquot(valid_aid))
+        else:
+            self._free_chamber.engine = None
+            self._free_chamber.bind_aliquot(None)
+        return self._free_ops
+
+    def _run_free_op(self, label: str, fn) -> None:
+        try:
+            ops = self._active_lab_ops(bind_selected_aliquot=True)
+            fn(ops)
+        except (MaterialConstraintViolationError, ProteinLockedInTestbedError, ValueError) as exc:
+            self.instrument_panel.append_log(f"[自由环境操作被拦截] {exc}", level="error")
+            return
+        self.instrument_panel.append_log(f"[自由交互环境] {label}", level="info")
+        self._sync_task_cycle_ui()
+        self._sync_status_and_views()
+
+    def _handle_env_set_temp_ph(self, temp_c: float, ph: float) -> None:
+        self._run_free_op(
+            f"set_temperature({temp_c:.1f}°C), set_ph({ph:.2f})",
+            lambda ops: (ops.set_temperature(temp_c), ops.set_ph(ph)),
+        )
+
+    def _handle_env_place_mol(self, mol: str, dose: float, x: float, y: float, z: float) -> None:
+        self._run_free_op(
+            f"place_molecule({mol}, dose={dose}, pos=({x},{y},{z}))",
+            lambda ops: ops.place_molecule(mol, dose=dose, position=(x, y, z)),
+        )
+
+    def _handle_env_remove_mol(self, mol: str, dose: float, x: float, y: float, z: float) -> None:
+        self._run_free_op(
+            f"remove_molecule({mol}, dose={dose})",
+            lambda ops: ops.remove_molecule(mol, dose=dose, position=(x, y, z), radius=10.0),
+        )
+
+    def _handle_env_particle(self, particle: str, dose: float, dur: float, energy: float) -> None:
+        self._run_free_op(
+            f"particle_source({particle}, dose={dose}, t={dur}ns, E={energy}keV)",
+            lambda ops: ops.particle_source(particle=particle, dose=dose, duration_ns=dur, energy_kev=energy),
+        )
+
+    def _handle_env_ray(self, ray_type: str, dose: float, dur: float, energy: float) -> None:
+        self._run_free_op(
+            f"ray_source({ray_type}, dose={dose}, t={dur}ns, E={energy}keV)",
+            lambda ops: ops.ray_source(ray_type=ray_type, dose=dose, duration_ns=dur, energy_kev=energy),
+        )
+
+    def _handle_env_delay(self, dur_ns: float) -> None:
+        self._run_free_op(f"delay({dur_ns} ns)", lambda ops: ops.delay(duration_ns=dur_ns))
+
+    def _handle_env_revert(self) -> None:
+        if self.active_task_session is not None:
+            self.active_task_session.revert_to_initial_conditions()
+        else:
+            self._free_chamber.restore(self._free_initial_snap)
+        self.instrument_panel.append_log("[自由交互环境] 已回归任务初始条件！", level="warn")
+        self._sync_task_cycle_ui()
+        self._sync_status_and_views()
 
     # ------------------------------------------------------------------
     # Testbed Subsystem Slots (Scan, Visual Editor, One-Click Test)
@@ -553,27 +850,41 @@ class ProteinLabMainWindow(QMainWindow):
             )
             return
 
-        tb_key = self.testbed_combo.currentData()
-        if not tb_key or tb_key not in self._testbed_entries:
-            self.instrument_panel.append_log("⚠ 当前没有可用的 Testbed。", level="error")
-            return
-
-        entry = self._testbed_entries[tb_key]
-        try:
-            result = self.testbed_runner.run(
-                aliquot_id=aid,
-                testbed_fn=entry.run_fn,
-                testbed_name=entry.name,
-                testbed_path=str(entry.file_path),
-            )
-        except (TestbedExecutionError, ProteinLockedInTestbedError, AliquotNotFoundError) as exc:
-            self.instrument_panel.append_log(f"[Testbed 拒绝执行] {exc}", level="error")
-            return
+        # Route through active TaskSession if a Task is loaded; otherwise use selected Testbed directly
+        if self.active_task_session is not None:
+            try:
+                rec = self.active_task_session.submit_current_cycle(aid)
+            except (TaskLifecycleError, TestbedExecutionError, ProteinLockedInTestbedError, AliquotNotFoundError) as exc:
+                self.instrument_panel.append_log(f"[任务周期提交拒绝] {exc}", level="error")
+                return
+            result = rec.raw_result
+            assert result is not None
+            header_prefix = f"任务周期 {rec.cycle_index}/{self.active_task_session.total_cycles} ({rec.cycle_name})"
+        else:
+            tb_key = self.testbed_combo.currentData()
+            if not tb_key or tb_key not in self._testbed_entries:
+                self.instrument_panel.append_log("⚠ 当前没有可用的 Testbed。", level="error")
+                return
+            entry = self._testbed_entries[tb_key]
+            pre_snap = self._free_chamber.snapshot()
+            try:
+                result = self.testbed_runner.run(
+                    aliquot_id=aid,
+                    testbed_fn=entry.run_fn,
+                    testbed_name=entry.name,
+                    testbed_path=str(entry.file_path),
+                    initial_chamber_snapshot=pre_snap,
+                )
+            except (TestbedExecutionError, ProteinLockedInTestbedError, AliquotNotFoundError) as exc:
+                self.instrument_panel.append_log(f"[Testbed 拒绝执行] {exc}", level="error")
+                return
+            self._free_chamber.restore(pre_snap)
+            header_prefix = "Testbed 一键测试"
 
         verdict_str = "PASS (成功)" if result.passed else "FAIL (失败)"
         level = "ok" if result.passed else "error"
         self.instrument_panel.append_log(
-            f"========== [Testbed 一键测试完成: {verdict_str}] ==========",
+            f"========== [{header_prefix} 完成: {verdict_str}] ==========",
             level=level,
         )
         self.instrument_panel.append_log(
@@ -599,20 +910,22 @@ class ProteinLabMainWindow(QMainWindow):
         )
 
         self.instrument_panel.update_aliquot_list(self.engine.list_aliquots(), select_id=aid)
+        self._sync_task_cycle_ui()
         self._sync_status_and_views()
         self.status_bar.showMessage(
-            f"Testbed 测试结束: {verdict_str} · 样品管 {aid} 已永久锁定 · 信号已回传引擎"
+            f"{header_prefix} 结束: {verdict_str} · 样品管 {aid} 已永久锁定 · 信号已回传引擎"
         )
 
     # ------------------------------------------------------------------
-    # Instrument Slots
+    # Instrument Slots (Unified via core.lab_ops.LabOperations)
     # ------------------------------------------------------------------
 
-    def _run_instrument(self, name: str, fn, aliquot_id: str) -> None:
+    def _run_instrument_via_core(self, inst_key: str, aliquot_id: str) -> None:
         try:
-            reading = fn(aliquot_id)
+            ops = self._active_lab_ops(bind_selected_aliquot=False)
+            reading = ops.use_instrument(inst_key, aliquot_id)
         except (InstrumentOperationError, AliquotNotFoundError) as exc:
-            self.instrument_panel.append_log(f"[{name} 拒绝执行] {exc}", level="error")
+            self.instrument_panel.append_log(f"[{inst_key.upper()} 拒绝执行] {exc}", level="error")
             return
 
         self.instrument_panel.display_reading(reading)
@@ -621,11 +934,9 @@ class ProteinLabMainWindow(QMainWindow):
 
     def _handle_activity_assay(self, aliquot_id: str, conc: float, temp: float, ph: float) -> None:
         try:
-            reading = self.instruments.run_activity_assay(
-                aliquot_id=aliquot_id,
-                substrate_conc=conc,
-                temp=temp,
-                ph=ph,
+            ops = self._active_lab_ops(bind_selected_aliquot=False)
+            reading = ops.use_instrument(
+                "activity", aliquot_id, substrate_conc=conc, temp=temp, ph=ph
             )
         except (InstrumentOperationError, AliquotNotFoundError) as exc:
             self.instrument_panel.append_log(f"[Activity 拒绝执行] {exc}", level="error")
@@ -640,6 +951,7 @@ class ProteinLabMainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def _sync_status_and_views(self) -> None:
+        self._sync_task_cycle_ui()
         self.viewport_panel.update_status_bar(
             sim_time_fs=self.engine.sim_time_fs,
             remaining_batches=self.engine.remaining_batches,

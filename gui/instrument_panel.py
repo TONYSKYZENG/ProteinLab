@@ -15,17 +15,20 @@ from PyQt5.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
+    QTabWidget,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
 from core.instruments import InstrumentReading
+from core.molecules import list_known_molecules
 
 
 class InstrumentPanel(QWidget):
-    """Right column widget: aliquot selector, 6 instrument buttons, live chart, and log."""
+    """Right column widget: aliquot selector, instruments, free-interaction core ops, cycle report, chart, & log."""
 
     aliquot_selected = pyqtSignal(str)
     run_dls_requested = pyqtSignal(str)
@@ -35,6 +38,15 @@ class InstrumentPanel(QWidget):
     run_gcms_requested = pyqtSignal(str)
     run_gamma_requested = pyqtSignal(str)
 
+    # Free-interaction core lab ops signals
+    env_set_temp_ph_requested = pyqtSignal(float, float)
+    env_place_molecule_requested = pyqtSignal(str, float, float, float, float)
+    env_remove_molecule_requested = pyqtSignal(str, float, float, float, float)
+    env_particle_source_requested = pyqtSignal(str, float, float, float)
+    env_ray_source_requested = pyqtSignal(str, float, float, float)
+    env_delay_requested = pyqtSignal(float)
+    env_revert_initial_requested = pyqtSignal()
+
     def __init__(self, parent: QWidget = None) -> None:
         super().__init__(parent)
         self._build_ui()
@@ -42,9 +54,9 @@ class InstrumentPanel(QWidget):
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(8)
+        layout.setSpacing(6)
 
-        header = QLabel("模拟科研仪器台 · Laboratory & Nuclear Probes")
+        header = QLabel("实验操控与仪器台 · Probes & Free-Interaction Lab Ops")
         header.setObjectName("PanelHeader")
         layout.addWidget(header)
 
@@ -56,11 +68,16 @@ class InstrumentPanel(QWidget):
         tube_row.addWidget(self.aliquot_combo, stretch=1)
         layout.addLayout(tube_row)
 
-        # Instrument button grid
-        btn_frame = QFrame()
-        btn_frame.setObjectName("ActionBar")
-        grid = QGridLayout(btn_frame)
-        grid.setContentsMargins(8, 8, 8, 8)
+        # Compact 3-tab control deck: Instruments | Free Env Ops | Task Cycle Summary
+        self.control_tabs = QTabWidget()
+
+        # --- Tab 1: Instruments ---
+        inst_tab = QWidget()
+        inst_layout = QVBoxLayout(inst_tab)
+        inst_layout.setContentsMargins(6, 6, 6, 6)
+        inst_layout.setSpacing(6)
+
+        grid = QGridLayout()
         grid.setSpacing(6)
 
         self.btn_dls = QPushButton("运行 DLS (动态光散射)")
@@ -95,9 +112,8 @@ class InstrumentPanel(QWidget):
         grid.addWidget(self.btn_activity, 1, 1)
         grid.addWidget(self.btn_gcms, 2, 0)
         grid.addWidget(self.btn_gamma, 2, 1)
-        layout.addWidget(btn_frame)
+        inst_layout.addLayout(grid)
 
-        # Compact activity assay condition controls
         cond_row = QHBoxLayout()
         cond_row.addWidget(QLabel("动力学条件:"))
         self.spin_conc = QDoubleSpinBox()
@@ -121,16 +137,118 @@ class InstrumentPanel(QWidget):
         cond_row.addWidget(self.spin_conc)
         cond_row.addWidget(self.spin_temp)
         cond_row.addWidget(self.spin_ph)
-        layout.addLayout(cond_row)
+        inst_layout.addLayout(cond_row)
+        self.control_tabs.addTab(inst_tab, "仪器测量")
+
+        # --- Tab 2: Free-Interaction Environment Ops (Unified Core Lab Ops) ---
+        env_tab = QWidget()
+        env_layout = QVBoxLayout(env_tab)
+        env_layout.setContentsMargins(6, 6, 6, 6)
+        env_layout.setSpacing(5)
+
+        self.env_status_label = QLabel("当前自由交互环境: T=25.0°C | pH=7.40 | 分子: 无")
+        self.env_status_label.setWordWrap(True)
+        self.env_status_label.setObjectName("ScenarioBrief")
+        env_layout.addWidget(self.env_status_label)
+
+        row_tp = QHBoxLayout()
+        self.env_spin_temp = QDoubleSpinBox()
+        self.env_spin_temp.setRange(-20.0, 160.0)
+        self.env_spin_temp.setValue(28.0)
+        self.env_spin_temp.setPrefix("T ")
+        self.env_spin_temp.setSuffix("°C")
+        self.env_spin_ph = QDoubleSpinBox()
+        self.env_spin_ph.setRange(0.0, 14.0)
+        self.env_spin_ph.setSingleStep(0.2)
+        self.env_spin_ph.setValue(7.4)
+        self.env_spin_ph.setPrefix("pH ")
+        self.btn_apply_tp = QPushButton("设温/pH")
+        self.btn_apply_tp.setObjectName("SecondaryButton")
+        self.btn_apply_tp.clicked.connect(
+            lambda: self.env_set_temp_ph_requested.emit(
+                float(self.env_spin_temp.value()), float(self.env_spin_ph.value())
+            )
+        )
+        self.btn_revert_env = QPushButton("↺ 回归初始条件")
+        self.btn_revert_env.setObjectName("DestructiveButton")
+        self.btn_revert_env.clicked.connect(self.env_revert_initial_requested.emit)
+        row_tp.addWidget(self.env_spin_temp)
+        row_tp.addWidget(self.env_spin_ph)
+        row_tp.addWidget(self.btn_apply_tp)
+        row_tp.addWidget(self.btn_revert_env)
+        env_layout.addLayout(row_tp)
+
+        row_mol = QHBoxLayout()
+        self.env_combo_mol = QComboBox()
+        self.env_combo_mol.addItems(list_known_molecules())
+        self.env_edit_custom_mol = QLineEdit()
+        self.env_edit_custom_mol.setPlaceholderText("自定义化学式(可选)")
+        self.env_spin_mol_dose = QDoubleSpinBox()
+        self.env_spin_mol_dose.setRange(0.1, 300.0)
+        self.env_spin_mol_dose.setValue(10.0)
+        self.env_spin_mol_dose.setSuffix(" mM")
+        self.btn_place_mol = QPushButton("放置分子")
+        self.btn_place_mol.setObjectName("SecondaryButton")
+        self.btn_place_mol.clicked.connect(self._on_place_mol_clicked)
+        self.btn_remove_mol = QPushButton("清除")
+        self.btn_remove_mol.setObjectName("SecondaryButton")
+        self.btn_remove_mol.clicked.connect(self._on_remove_mol_clicked)
+        row_mol.addWidget(self.env_combo_mol)
+        row_mol.addWidget(self.env_edit_custom_mol)
+        row_mol.addWidget(self.env_spin_mol_dose)
+        row_mol.addWidget(self.btn_place_mol)
+        row_mol.addWidget(self.btn_remove_mol)
+        env_layout.addLayout(row_mol)
+
+        row_src = QHBoxLayout()
+        self.env_combo_src = QComboBox()
+        self.env_combo_src.addItems(["proton", "neutron", "alpha", "gamma", "xray", "uv", "thz"])
+        self.env_spin_src_dose = QDoubleSpinBox()
+        self.env_spin_src_dose.setRange(0.5, 300.0)
+        self.env_spin_src_dose.setValue(10.0)
+        self.env_spin_src_dose.setPrefix("D ")
+        self.env_spin_src_dur = QDoubleSpinBox()
+        self.env_spin_src_dur.setRange(0.5, 500.0)
+        self.env_spin_src_dur.setValue(5.0)
+        self.env_spin_src_dur.setSuffix(" ns")
+        self.btn_fire_src = QPushButton("施加粒子/射线")
+        self.btn_fire_src.setObjectName("SecondaryButton")
+        self.btn_fire_src.clicked.connect(self._on_fire_source_clicked)
+        self.btn_env_delay = QPushButton("延时")
+        self.btn_env_delay.setObjectName("SecondaryButton")
+        self.btn_env_delay.clicked.connect(
+            lambda: self.env_delay_requested.emit(float(self.env_spin_src_dur.value()))
+        )
+        row_src.addWidget(self.env_combo_src)
+        row_src.addWidget(self.env_spin_src_dose)
+        row_src.addWidget(self.env_spin_src_dur)
+        row_src.addWidget(self.btn_fire_src)
+        row_src.addWidget(self.btn_env_delay)
+        env_layout.addLayout(row_src)
+
+        self.control_tabs.addTab(env_tab, "自由环境操控")
+
+        # --- Tab 3: Collected Multi-Cycle Task Results ---
+        cyc_tab = QWidget()
+        cyc_layout = QVBoxLayout(cyc_tab)
+        cyc_layout.setContentsMargins(6, 6, 6, 6)
+        self.cycle_report_box = QTextEdit()
+        self.cycle_report_box.setReadOnly(True)
+        self.cycle_report_box.setFont(QFont("Menlo", 10))
+        self.cycle_report_box.setPlaceholderText("加载任务并执行各周期 Testbed 后，这里会汇总每轮成败与产物明细。")
+        cyc_layout.addWidget(self.cycle_report_box)
+        self.control_tabs.addTab(cyc_tab, "多周期汇总")
+
+        layout.addWidget(self.control_tabs)
 
         # Embedded 2D matplotlib chart canvas
-        self.figure = Figure(figsize=(5.6, 3.8), dpi=100, facecolor="#0b111b")
+        self.figure = Figure(figsize=(5.6, 3.3), dpi=100, facecolor="#0b111b")
         self.canvas = FigureCanvas(self.figure)
         self.ax = self.figure.add_subplot(111, facecolor="#0f172a")
         layout.addWidget(self.canvas, stretch=3)
 
         # Structured log output console
-        log_header = QLabel("仪器测量反馈日志 (Structured Telemetry Log)")
+        log_header = QLabel("仪器与任务运行日志 (Structured Telemetry Log)")
         log_header.setObjectName("MutedHint")
         layout.addWidget(log_header)
 
@@ -139,10 +257,53 @@ class InstrumentPanel(QWidget):
         font = QFont("Menlo", 10)
         font.setStyleHint(QFont.Monospace)
         self.log_box.setFont(font)
-        self.log_box.setMinimumHeight(135)
+        self.log_box.setMinimumHeight(115)
         layout.addWidget(self.log_box, stretch=2)
 
         self._render_empty_plot()
+
+    def _on_place_mol_clicked(self) -> None:
+        mol = self.env_edit_custom_mol.text().strip() or self.env_combo_mol.currentText()
+        self.env_place_molecule_requested.emit(mol, float(self.env_spin_mol_dose.value()), 0.0, 0.0, 0.5)
+
+    def _on_remove_mol_clicked(self) -> None:
+        mol = self.env_edit_custom_mol.text().strip() or self.env_combo_mol.currentText()
+        self.env_remove_molecule_requested.emit(mol, float(self.env_spin_mol_dose.value()), 0.0, 0.0, 0.5)
+
+    def _on_fire_source_clicked(self) -> None:
+        src = self.env_combo_src.currentText()
+        dose = float(self.env_spin_src_dose.value())
+        dur = float(self.env_spin_src_dur.value())
+        if src in ("proton", "neutron", "alpha"):
+            self.env_particle_source_requested.emit(src, dose, dur, 150.0)
+        else:
+            energy = 511.0 if src == "gamma" else (25.0 if src == "xray" else 0.02)
+            self.env_ray_source_requested.emit(src, dose, dur, energy)
+
+    def update_environment_summary(self, summary: Dict[str, Any]) -> None:
+        mols = summary.get("molecules", {})
+        mol_str = ", ".join(f"{k}={v:.2f}" for k, v in mols.items()) if mols else "无"
+        self.env_status_label.setText(
+            f"当前自由交互环境: T={summary.get('temp_c', 25.0):.1f}°C | "
+            f"pH={summary.get('ph', 7.4):.2f} | 分子(mM): {mol_str}"
+        )
+
+    def update_cycle_report(self, summary: Optional[Dict[str, Any]]) -> None:
+        if not summary or not summary.get("records"):
+            self.cycle_report_box.setPlainText("尚未完成任何任务周期。")
+            return
+        lines = [
+            f"任务: {summary['task_name']}  ({summary['completed_cycles']}/{summary['total_cycles']} 周期 | "
+            f"PASS={summary['passed_cycles']}, FAIL={summary['failed_cycles']})",
+            "-" * 62,
+        ]
+        for rec in summary["records"]:
+            tag = "PASS" if rec["passed"] else "FAIL"
+            lines.append(
+                f"周期 {rec['cycle']} [{tag}] {rec['cycle_name']} | TB={rec['testbed']} | "
+                f"样品={rec['aliquot_id']} | RMSD={rec['rmsd']}Å | 前置环境: T={rec['pre_env']['temp_c']}°C, pH={rec['pre_env']['ph']}"
+            )
+        self.cycle_report_box.setPlainText("\n".join(lines))
 
     def current_aliquot_id(self) -> str:
         data = self.aliquot_combo.currentData()

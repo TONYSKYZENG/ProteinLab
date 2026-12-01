@@ -37,6 +37,8 @@ ProteinLab/
 │   ├── sandbox_parser.py       # AST 安全沙盒解析器（静态白名单 + 防作弊拦截）
 │   ├── physics_engine.py       # ASE + Biopython + tblite/SciPy + QuTiP 核心推演引擎
 │   ├── instruments.py          # 6 类理化与核物理模拟仪器 API（含破坏性检测与噪声）
+│   ├── molecules/              # 分模块分子子包（spec/parser/registry/similarity，支持 3D 多原子分子与括号化学式）
+│   ├── lab_ops/                # 分模块实验操作子包（chamber/radiation/molecule_ops/environment/instrument_ops/operations）
 │   └── usr_loader.py           # git-ignored usr/ 目录安全扫描与保存工具
 ├── gui/
 │   ├── __init__.py
@@ -59,17 +61,24 @@ ProteinLab/
 │   ├── 02_coding_guide.md               # 声明式 Python 建模与 AST 沙盒编程指南
 │   ├── 03_instruments_and_diagnostics.md # 模拟仪器判读与盲测调试手册
 │   └── 04_preset_library_reference.md   # lib/ 预设生物分子库参考手册
-├── testbed/                    # Testbed 验收子系统（锁闭执行、并行激励、模糊/全匹配判定、可视化编辑器）
+├── testbed/                    # Testbed 验收子系统（基于 core.lab_ops，含锁闭执行、并行激励、模糊/全匹配判定、可视化编辑器）
 │   ├── __init__.py
-│   ├── molecules.py            # 预设与用户自定义分子统一模型与精确/模糊相似度计算
-│   ├── runtime.py              # 执行器 (含 parallel)、判定器 (True/False) 与引擎 PASS/FAIL 信号回传
+│   ├── molecules.py            # 兼容转发至 core.molecules
+│   ├── runtime.py              # 执行器 (继承 core.lab_ops)、判定器 (True/False) 与引擎 PASS/FAIL 信号回传
 │   ├── loader.py               # 扫描 testbed/presets/ 与 usr/testbed/ 普通 Python 测试床
 │   ├── visual_editor.py        # PyQt5 拖框可视化 Testbed 编辑器（实时生成 Python 代码）
 │   └── presets/                # 内置预设 Testbed（电氧水解耐久、双场辐照耐受、p-p 聚变验收）
+├── task/                       # Task 多周期任务子系统（物料约束、初始环境、多周期 Testbed 编排、状态继承与回归、可视化编辑器）
+│   ├── __init__.py
+│   ├── runtime.py              # MaterialConstraints、TaskSession、多周期结果收集与环境快照/回归
+│   ├── loader.py               # 扫描 task/presets/ 与 usr/task/ 普通 Python 任务
+│   ├── visual_editor.py        # PyQt5 拖框可视化 Task 编辑器（实时生成 Task Python 代码）
+│   └── presets/                # 内置预设多周期任务（绿色放氧催化剂验收、太赫兹双级镊 p-p 聚变极限挑战）
 ├── tests/
 │   ├── test_engine_and_gui.py  # 核心引擎、AST 沙盒、仪器、lib 预设与 PyQt5 端到端测试
-│   └── test_testbed.py         # Testbed 锁闭、并行执行、模糊/精确判定、可视化编辑器与一键测试验收集
-└── usr/                        # 用户自定义设计类与 usr/testbed/ 目录（被 .gitignore 忽略）
+│   ├── test_testbed.py         # Testbed 锁闭、并行执行、模糊/精确判定、可视化编辑器与一键测试验收集
+│   └── test_task_and_core_ops.py # 统一 core.lab_ops、Task 物料约束/多周期/环境继承与回归/可视化编辑器验收集
+└── usr/                        # 用户自定义设计类、usr/testbed/ 与 usr/task/ 目录（被 .gitignore 忽略）
 ```
 
 ---
