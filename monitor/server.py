@@ -14,7 +14,7 @@ from localization import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, i18n
 class GodMonitorServer:
     """Serves the God-View Monitor Web UI and `/api/god_state` + `/api/god_control`."""
 
-    def __init__(self, runner, host: str = "127.0.0.1", port: int = 8081) -> None:
+    def __init__(self, runner, host: str = "127.0.0.1", port: int = 8113) -> None:
         self.runner = runner
         self.host = host
         self.port = int(port)

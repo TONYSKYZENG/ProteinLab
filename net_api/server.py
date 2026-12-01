@@ -13,16 +13,16 @@ from net_api.ws_server import WebSocketAPIServer
 
 
 class NetAPIServerManager:
-    """Manages WebSocket (8190), Raw TCP/IP (8191), and UDP Beacon/API (8192)."""
+    """Manages WebSocket (8222), Raw TCP/IP (8223), and UDP Beacon/API (8224)."""
 
     def __init__(
         self,
         engine: Optional[ProteinPhysicsEngine] = None,
         main_window: Optional[object] = None,
         host: str = "127.0.0.1",
-        ws_port: int = 8190,
-        tcp_port: int = 8191,
-        udp_port: int = 8192,
+        ws_port: int = 8222,
+        tcp_port: int = 8223,
+        udp_port: int = 8224,
         mode: str = "user",
         blacklist_name: str = "default_user_blacklist",
         project_root: Optional[Path] = None,

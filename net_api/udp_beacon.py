@@ -24,9 +24,9 @@ class UDPBeaconServer:
         self,
         api_controller,
         host: str = "0.0.0.0",
-        port: int = 8192,
-        tcp_port: int = 8191,
-        ws_port: int = 8190,
+        port: int = 8224,
+        tcp_port: int = 8223,
+        ws_port: int = 8222,
         beacon_interval_s: float = 5.0,
     ) -> None:
         self.api_controller = api_controller

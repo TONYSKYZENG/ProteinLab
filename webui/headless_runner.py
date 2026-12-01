@@ -20,9 +20,9 @@ class HeadlessProteinRunner:
     def __init__(
         self,
         host: str = "127.0.0.1",
-        ws_port: int = 8190,
-        tcp_port: int = 8191,
-        udp_port: int = 8192,
+        ws_port: int = 8222,
+        tcp_port: int = 8223,
+        udp_port: int = 8224,
         mode: str = "user",
         blacklist_name: str = "default_user_blacklist",
         project_root: Optional[Path] = None,

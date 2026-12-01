@@ -17,7 +17,7 @@ from scenarios import SCENARIOS
 class WebUIServer:
     """Serves the Interactive 3-Column Web UI and `/api/*` JSON endpoints."""
 
-    def __init__(self, runner, host: str = "127.0.0.1", port: int = 8080) -> None:
+    def __init__(self, runner, host: str = "127.0.0.1", port: int = 8112) -> None:
         self.runner = runner
         self.host = host
         self.port = int(port)

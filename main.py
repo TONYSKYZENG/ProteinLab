@@ -22,11 +22,11 @@ def _parse_args(argv=None) -> argparse.Namespace:
         help="Run headless without PyQt5 window, serving Interactive WebUI + God-View Monitor + NetAPI.",
     )
     parser.add_argument("--host", default="127.0.0.1", help="Bind host for HTTP/NetAPI servers (default: 127.0.0.1)")
-    parser.add_argument("--http-port", type=int, default=8080, help="Interactive WebUI HTTP port (default: 8080)")
-    parser.add_argument("--monitor-port", type=int, default=8081, help="God-View Monitor HTTP port (default: 8081)")
-    parser.add_argument("--ws-port", type=int, default=8190, help="NetAPI WebSocket port (default: 8190)")
-    parser.add_argument("--tcp-port", type=int, default=8191, help="NetAPI TCP port (default: 8191)")
-    parser.add_argument("--udp-port", type=int, default=8192, help="NetAPI UDP Beacon/API port (default: 8192)")
+    parser.add_argument("--http-port", type=int, default=8112, help="Interactive WebUI HTTP port (default: 8112)")
+    parser.add_argument("--monitor-port", type=int, default=8113, help="God-View Monitor HTTP port (default: 8113)")
+    parser.add_argument("--ws-port", type=int, default=8222, help="NetAPI WebSocket port (default: 8222)")
+    parser.add_argument("--tcp-port", type=int, default=8223, help="NetAPI TCP port (default: 8223)")
+    parser.add_argument("--udp-port", type=int, default=8224, help="NetAPI UDP Beacon/API port (default: 8224)")
     parser.add_argument("--mode", default="user", choices=["user", "privileged"], help="Initial NetAPI mode")
     parser.add_argument("--task", default="", help="Optional initial Task path/key/filename to load at startup")
     parser.add_argument(

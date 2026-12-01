@@ -289,7 +289,7 @@ class ProteinLabMainWindow(QMainWindow):
         self._reload_tasks()
         self._sync_status_and_views()
 
-        # Start Network API (WS 8190 / TCP 8191 / UDP Beacon 8192) unless disabled
+        # Start Network API (WS 8222 / TCP 8223 / UDP Beacon 8224) unless disabled
         self._start_net_api_server()
 
         self.instrument_panel.append_log(
@@ -1038,9 +1038,9 @@ class ProteinLabMainWindow(QMainWindow):
             self.net_api_server = NetAPIServerManager(
                 main_window=self,
                 host="127.0.0.1",
-                ws_port=0 if ephemeral else 8190,
-                tcp_port=0 if ephemeral else 8191,
-                udp_port=0 if ephemeral else 8192,
+                ws_port=0 if ephemeral else 8222,
+                tcp_port=0 if ephemeral else 8223,
+                udp_port=0 if ephemeral else 8224,
                 mode="user",
             )
             self.net_api_server.start()

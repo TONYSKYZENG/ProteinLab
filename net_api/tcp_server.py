@@ -14,7 +14,7 @@ logger = logging.getLogger("ProteinLabTCPServer")
 class RawTCPIPServer:
     """Multi-threaded TCP server supporting newline-delimited or complete-frame JSON/Plain."""
 
-    def __init__(self, api_controller, host: str = "0.0.0.0", port: int = 8191) -> None:
+    def __init__(self, api_controller, host: str = "0.0.0.0", port: int = 8223) -> None:
         self.api_controller = api_controller
         self.host = host
         self.port = int(port)

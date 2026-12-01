@@ -80,7 +80,7 @@ def decode_ws_frame(sock: socket.socket) -> Optional[Tuple[int, bytes]]:
 class WebSocketAPIServer:
     """Multi-threaded RFC 6455 WebSocket server for JSON & Plain API calls."""
 
-    def __init__(self, api_controller, host: str = "0.0.0.0", port: int = 8190) -> None:
+    def __init__(self, api_controller, host: str = "0.0.0.0", port: int = 8222) -> None:
         self.api_controller = api_controller
         self.host = host
         self.port = int(port)

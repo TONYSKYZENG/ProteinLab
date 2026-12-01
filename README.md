@@ -88,11 +88,11 @@ ProteinLab/
 ├── webui/                      # Headless 交互式三栏 WebUI（与 PyQt5 主界面功能对等）
 │   ├── __init__.py
 │   ├── headless_runner.py      # 无头仿真运行器（集成 NetAPI + 状态快照 + 上帝视角数据）
-│   ├── server.py               # HTTP 交互式 WebUI 服务器（默认 8080 端口）
+│   ├── server.py               # HTTP 交互式 WebUI 服务器（默认 8112 端口）
 │   └── static/index.html       # 暗色科研风 3 栏交互前端（3D 旋转投影 + 任务/Testbed/仪器/自由操控）
 ├── monitor/                    # 上帝视角监控 WebUI（全知潜变量透视与引擎暂停/继续/模式切换）
 │   ├── __init__.py
-│   ├── server.py               # HTTP 上帝视角监控服务器（默认 8081 端口）
+│   ├── server.py               # HTTP 上帝视角监控服务器（默认 8113 端口）
 │   └── static/index.html       # 全样品管真值矩阵与 NetAPI 遥测面板
 ├── localization/               # 中英双语本地化子包（全 UI 实时同步切换）
 │   ├── __init__.py
@@ -118,10 +118,10 @@ source /Users/xianzhizeng/venv/protein_lab/bin/activate
 # 2. 安装/补全依赖
 pip install -r requirements.txt
 
-# 3. 启动 PyQt5 桌面工作台（内置 NetAPI 8190/8191/8192）
+# 3. 启动 PyQt5 桌面工作台（内置 NetAPI 8222/8223/8224）
 python main.py
 
-# 3b. 无头模式启动（提供交互式 WebUI :8080 + 上帝视角监控 :8081 + NetAPI 8190/8191/8192）
+# 3b. 无头模式启动（提供交互式 WebUI :8112 + 上帝视角监控 :8113 + NetAPI 8222/8223/8224）
 python main.py --headless
 
 # 4. 运行核心物理引擎与 GUI 自动化验证测试
