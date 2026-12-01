@@ -85,6 +85,15 @@ ProteinLab/
 │   ├── ws_server.py            # 多线程 RFC 6455 WebSocket 服务器
 │   ├── server.py               # NetAPIServerManager 统一启停
 │   └── black_list/             # 用户模式 Python 黑名单预设（也支持 usr/net_api/black_list/）
+├── webui/                      # Headless 交互式三栏 WebUI（与 PyQt5 主界面功能对等）
+│   ├── __init__.py
+│   ├── headless_runner.py      # 无头仿真运行器（集成 NetAPI + 状态快照 + 上帝视角数据）
+│   ├── server.py               # HTTP 交互式 WebUI 服务器（默认 8080 端口）
+│   └── static/index.html       # 暗色科研风 3 栏交互前端（3D 旋转投影 + 任务/Testbed/仪器/自由操控）
+├── monitor/                    # 上帝视角监控 WebUI（全知潜变量透视与引擎暂停/继续/模式切换）
+│   ├── __init__.py
+│   ├── server.py               # HTTP 上帝视角监控服务器（默认 8081 端口）
+│   └── static/index.html       # 全样品管真值矩阵与 NetAPI 遥测面板
 ├── tests/
 │   ├── test_engine_and_gui.py  # 核心引擎、AST 沙盒、仪器、lib 预设与 PyQt5 端到端测试
 │   ├── test_testbed.py         # Testbed 锁闭、并行执行、模糊/精确判定、可视化编辑器与一键测试验收集
@@ -104,8 +113,11 @@ source /Users/xianzhizeng/venv/protein_lab/bin/activate
 # 2. 安装/补全依赖
 pip install -r requirements.txt
 
-# 3. 启动 PyQt5 桌面工作台
+# 3. 启动 PyQt5 桌面工作台（内置 NetAPI 8190/8191/8192）
 python main.py
+
+# 3b. 无头模式启动（提供交互式 WebUI :8080 + 上帝视角监控 :8081 + NetAPI 8190/8191/8192）
+python main.py --headless
 
 # 4. 运行核心物理引擎与 GUI 自动化验证测试
 python tests/test_engine_and_gui.py

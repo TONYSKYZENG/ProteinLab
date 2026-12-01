@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ProteinLab · 上帝视角监控台 (God-View Monitor)</title>
+  <style>
+    :root {
+      --bg: #070b12; --panel: #0f172a; --card: #111c2e; --border: #1e293b;
+      --text: #e2e8f0; --muted: #94a3b8; --cyan: #38bdf8; --green: #22c55e;
+      --red: #ef4444; --amber: #f59e0b; --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+      font-size: 12.5px; padding: 10px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .header {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .title { color: var(--purple); font-weight: 800; font-size: 15px; }
+    .pill {
+      padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;
+      border: 1px solid #334155; background: #1e293b;
+    }
+    .pill-on { background: #064e3b; color: #34d399; border-color: #10b981; }
+    .pill-bad { background: #7f1d1d; color: #fca5a5; border-color: #ef4444; }
+    .pill-warn { background: #78350f; color: #fde68a; border-color: #f59e0b; }
+    button {
+      background: #1e293b; color: #f8fafc; border: 1px solid #334155;
+      border-radius: 6px; padding: 5px 10px; font-weight: 600; cursor: pointer;
+    }
+    button:hover { background: #273549; }
+    .grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .panel h3 { margin: 0; color: var(--cyan); font-size: 13px; border-bottom: 1px solid var(--border); padding-bottom: 5px; }
+    table { width: 100%; border-collapse: collapse; font-family: "Menlo", monospace; font-size: 11px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 6px 5px; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    pre {
+      margin: 0; background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+      padding: 8px; font-family: "Menlo", monospace; font-size: 11px; overflow: auto; max-height: 240px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <span class="title">👁 ProteinLab 上帝视角监控台 (Omniscient God-View Monitor)</span>
+    <span id="clockPill" class="pill">时钟: 0 fs</span>
+    <span id="budgetPill" class="pill">批次: 5/5</span>
+    <span id="modePill" class="pill">NetAPI: user</span>
+    <span id="pausePill" class="pill pill-on">引擎: 运行中</span>
+    <span id="portsPill" class="pill">Ports: -</span>
+    <div style="margin-left:auto;display:flex;gap:6px">
+      <button onclick="godCtrl('pause_engine')">⏸ 暂停引擎</button>
+      <button onclick="godCtrl('resume_engine')">▶ 继续引擎</button>
+      <button onclick="godCtrl('set_mode', 'privileged')">切特权模式</button>
+      <button onclick="godCtrl('set_mode', 'user')">切用户模式</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h3>全样品管底层潜变量真值矩阵 (Hidden Ground-Truth Matrix)</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>样品管</th><th>状态</th><th>折叠/成功</th><th>不可逆损毁态</th>
+            <th>ΔG / RMSD / Tm</th><th>O-H BO / O₂ / O*Dmg</th><th>QuTiP Overlap / Δx / 511keV / RadDmg</th>
+          </tr>
+        </thead>
+        <tbody id="aliquotRows"></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <h3>任务、自由环境与 NetAPI 安全遥测</h3>
+      <pre id="telemetryBox">正在同步上帝视角数据...</pre>
+      <h3>Testbed 历史裁决信号 (History)</h3>
+      <pre id="historyBox">暂无 Testbed 记录。</pre>
+    </div>
+  </div>
+
+  <script>
+    async function godCtrl(action, mode = null) {
+      await fetch('/api/god_control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, mode })
+      });
+      await poll();
+    }
+
+    function fmtClock(fs) {
+      if (fs < 1e3) return fs.toFixed(1) + ' fs';
+      if (fs < 1e6) return (fs / 1e3).toFixed(3) + ' ps';
+      if (fs < 1e9) return (fs / 1e6).toFixed(4) + ' ns';
+      return (fs / 1e9).toFixed(4) + ' µs';
+    }
+
+    async function poll() {
+      const r = await fetch('/api/god_state');
+      const g = await r.json();
+
+      document.getElementById('clockPill').textContent = `时钟: ${fmtClock(g.engine.sim_time_fs)}`;
+      document.getElementById('budgetPill').textContent =
+        `剩余批次: ${g.engine.remaining_batches}/${g.engine.max_batches} | 可用管: ${g.engine.available_aliquots}`;
+      document.getElementById('modePill').textContent =
+        `NetAPI: ${g.security.mode} (BL=${g.security.blacklist || 'none'})`;
+      const pEl = document.getElementById('pausePill');
+      pEl.textContent = g.engine.paused ? '引擎: PAUSED' : '引擎: RUNNING';
+      pEl.className = 'pill ' + (g.engine.paused ? 'pill-bad' : 'pill-on');
+      document.getElementById('portsPill').textContent =
+        `WS:${g.net_api_ports.ws_port} TCP:${g.net_api_ports.tcp_port} UDP:${g.net_api_ports.udp_port}`;
+
+      const tbody = document.getElementById('aliquotRows');
+      tbody.innerHTML = '';
+      (g.aliquots || []).forEach(a => {
+        const gt = a.ground_truth || {};
+        const tr = document.createElement('tr');
+        const deadFlags = [
+          gt.is_aggregated ? 'AGG' : '',
+          gt.is_oxidized ? 'OX' : '',
+          gt.is_carbonized ? 'CARB' : '',
+          gt.is_denatured_by_instrument ? 'DSF_RUIN' : ''
+        ].filter(Boolean).join(',') || 'NONE';
+
+        tr.innerHTML = `
+          <td><strong>${a.aliquot_id}</strong></td>
+          <td>${a.status}</td>
+          <td><span class="pill ${gt.gt_success ? 'pill-on' : 'pill-warn'}">F=${gt.is_folded} | GT=${gt.gt_success}</span></td>
+          <td><span class="pill ${deadFlags === 'NONE' ? 'pill-on' : 'pill-bad'}">${deadFlags}</span></td>
+          <td>${gt.delta_g_kcal} / ${gt.rmsd_angstrom}Å / ${gt.apparent_tm_c}°C</td>
+          <td>${gt.oh_bond_order} / ${gt.o2_evolution_rate} / ${gt.oxidation_damage}</td>
+          <td>${gt.wavepacket_overlap} / ${gt.position_uncertainty_fm}fm / ${gt.gamma_511kev_cps}cps / ${gt.radiation_damage}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      document.getElementById('telemetryBox').textContent = JSON.stringify({
+        env: g.env,
+        task: g.task,
+        security: g.security,
+        last_testbed_signal: g.engine.last_testbed_signal
+      }, null, 2);
+
+      document.getElementById('historyBox').textContent = (g.testbed_history || []).length
+        ? JSON.stringify(g.testbed_history.map(h => ({
+            testbed: h.testbed_name,
+            aliquot: h.aliquot_id,
+            passed: h.passed,
+            rmsd: h.final_rmsd_angstrom,
+            disintegrated: h.disintegrated,
+            molecules: h.molecule_concentrations
+          })), null, 2)
+        : '暂无 Testbed 记录。';
+    }
+
+    poll();
+    setInterval(poll, 1000);
+  </script>
+</body>
+</html>

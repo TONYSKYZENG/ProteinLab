@@ -1,0 +1,97 @@
+"""Omniscient God-View Monitor HTTP Server (`monitor/server.py`)."""
+
+from __future__ import annotations
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Optional
+
+
+class GodMonitorServer:
+    """Serves the God-View Monitor Web UI and `/api/god_state` + `/api/god_control`."""
+
+    def __init__(self, runner, host: str = "127.0.0.1", port: int = 8081) -> None:
+        self.runner = runner
+        self.host = host
+        self.port = int(port)
+        self.static_dir = Path(__file__).resolve().parent / "static"
+        self._httpd: Optional[ThreadingHTTPServer] = None
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self) -> bool:
+        if self._httpd is not None:
+            return True
+        server_ref = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args) -> None:
+                pass
+
+            def _send_json(self, code: int, obj: Any) -> None:
+                body = json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self) -> None:
+                path = self.path.split("?", 1)[0]
+                if path == "/api/god_state":
+                    self._send_json(200, server_ref.runner.get_god_state())
+                    return
+
+                rel = "index.html" if path in ("/", "") else path.lstrip("/")
+                target = (server_ref.static_dir / rel).resolve()
+                if not target.is_file() or server_ref.static_dir.resolve() not in target.parents:
+                    self.send_error(404, "Not Found")
+                    return
+                ctype = "text/html; charset=utf-8" if target.suffix == ".html" else "application/javascript; charset=utf-8"
+                data = target.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_POST(self) -> None:
+                path = self.path.split("?", 1)[0]
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                raw = self.rfile.read(length).decode("utf-8", errors="ignore") if length > 0 else "{}"
+                if path == "/api/god_control":
+                    try:
+                        req = json.loads(raw)
+                        cmd = str(req.get("action", ""))
+                        ctrl = server_ref.runner.controller
+                        if cmd == "pause_engine":
+                            self._send_json(200, {"ok": True, "data": ctrl.pause_engine()})
+                        elif cmd == "resume_engine":
+                            self._send_json(200, {"ok": True, "data": ctrl.resume_engine()})
+                        elif cmd == "set_mode":
+                            mode = str(req.get("mode", "user"))
+                            self._send_json(200, {"ok": True, "data": ctrl.set_mode(mode)})
+                        else:
+                            self._send_json(400, {"ok": False, "error": f"Unknown god_control action '{cmd}'"})
+                    except Exception as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
+                self.send_error(404, "Not Found")
+
+        self._httpd = ThreadingHTTPServer((self.host, self.port), Handler)
+        self.port = self._httpd.server_address[1]
+        self._thread = threading.Thread(
+            target=self._httpd.serve_forever, name="ProteinLab-GodMonitor-HTTP", daemon=True
+        )
+        self._thread.start()
+        return True
+
+    def stop(self) -> None:
+        if self._httpd is not None:
+            self._httpd.shutdown()
+            self._httpd.server_close()
+            self._httpd = None
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=1.5)

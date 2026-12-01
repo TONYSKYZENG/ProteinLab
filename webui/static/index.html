@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ProteinLab · 交互式科研工作台 (WebUI)</title>
+  <style>
+    :root {
+      --bg: #0b111b;
+      --panel: #111a28;
+      --card: #0f172a;
+      --border: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --primary: #0284c7;
+      --teal: #0f766e;
+      --purple: #7c3aed;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --green: #10b981;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+      font-size: 12.5px; height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .topbar {
+      background: var(--panel); border-bottom: 1px solid var(--border);
+      padding: 6px 10px; display: flex; flex-direction: column; gap: 5px;
+    }
+    .bar-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      padding: 3px 9px; border-radius: 6px; font-weight: 700; font-size: 11.5px;
+      border: 1px solid #334155; background: #1e293b; color: var(--muted);
+    }
+    .badge-pass { background: #064e3b; color: #34d399; border-color: #10b981; }
+    .badge-fail { background: #7f1d1d; color: #fca5a5; border-color: #ef4444; }
+    .badge-clock { color: var(--accent); border-color: #0284c7; }
+    .badge-budget { color: #fbbf24; border-color: #b45309; }
+    select, input, textarea {
+      background: #162032; color: #f1f5f9; border: 1px solid #334155;
+      border-radius: 5px; padding: 4px 7px; font-size: 12px;
+    }
+    button {
+      background: #1e293b; color: #f1f5f9; border: 1px solid #334155;
+      border-radius: 6px; padding: 5px 10px; font-weight: 600; cursor: pointer; font-size: 12px;
+    }
+    button:hover { background: #273549; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); border-color: var(--accent); color: #fff; }
+    .btn-teal { background: var(--teal); border-color: #2dd4bf; color: #f0fdfa; }
+    .btn-purple { background: var(--purple); border-color: #a78bfa; color: #fff; }
+    .btn-danger { background: #7c2d12; border-color: #fb923c; color: #ffedd5; }
+    .btn-reset { background: #450a0a; border-color: var(--red); color: #fecaca; }
+    .workspace {
+      flex: 1; display: grid; grid-template-columns: 1.05fr 1.1fr 1.05fr; gap: 6px;
+      padding: 6px; min-height: 0;
+    }
+    .col {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px; display: flex; flex-direction: column; gap: 6px; min-height: 0;
+    }
+    .col-hdr {
+      color: var(--accent); font-weight: 700; font-size: 13px;
+      padding-bottom: 4px; border-bottom: 1px solid var(--border);
+    }
+    textarea#codeEditor {
+      flex: 1; font-family: "Menlo", "Consolas", monospace; font-size: 11.5px;
+      background: var(--card); line-height: 1.45; resize: none;
+    }
+    .brief {
+      background: var(--card); border: 1px solid var(--border); border-radius: 5px;
+      padding: 5px 8px; color: #cbd5e1; font-size: 11px;
+    }
+    canvas#view3d {
+      flex: 1; width: 100%; min-height: 260px; background: #070b12;
+      border: 1px solid var(--border); border-radius: 6px; cursor: grab;
+    }
+    .tabs { display: flex; gap: 4px; }
+    .tab-btn { flex: 1; padding: 5px; background: var(--card); color: var(--muted); }
+    .tab-btn.active { background: #1e293b; color: var(--accent); border-color: var(--accent); }
+    .tab-pane { display: none; background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 7px; }
+    .tab-pane.active { display: flex; flex-direction: column; gap: 6px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .metrics-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+      padding: 6px 8px; font-family: "Menlo", monospace; font-size: 11px; min-height: 68px;
+    }
+    .log-box {
+      flex: 1; min-height: 110px; overflow-y: auto; background: var(--card);
+      border: 1px solid var(--border); border-radius: 6px; padding: 6px;
+      font-family: "Menlo", monospace; font-size: 10.5px; line-height: 1.4;
+    }
+    .log-ok { color: #34d399; } .log-error { color: #f87171; } .log-info { color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="bar-row">
+      <strong style="color:var(--accent)">任务加载 (Task):</strong>
+      <select id="taskSelect" style="min-width:250px"></select>
+      <button class="btn-primary" onclick="loadTask()">加载/启动任务</button>
+      <span id="taskStatusLabel" style="color:#fbbf24;font-weight:600">当前模式: 自由探索</span>
+      <span style="margin-left:auto" class="badge badge-clock" id="clockBadge">物理时钟: 0.0 fs</span>
+      <span class="badge badge-budget" id="budgetBadge">剩余批次: 5/5 | 样品管: 0</span>
+    </div>
+    <div class="bar-row">
+      <strong style="color:#c4b5fd">Testbed 验收:</strong>
+      <select id="testbedSelect" style="min-width:250px"></select>
+      <button class="btn-purple" onclick="oneClickTest()">⚡ 一键测试 (丢进 Testbed)</button>
+      <span id="signalBadge" class="badge">引擎信号: [未测试]</span>
+      <span id="pauseBadge" class="badge">引擎: 运行中</span>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <!-- Left Column: Code & Templates -->
+    <div class="col">
+      <div class="col-hdr">设计区 · Declarative Python Class</div>
+      <div class="bar-row">
+        <span>模板:</span>
+        <select id="templateSelect" style="flex:1" onchange="onTemplateSelect()"></select>
+      </div>
+      <div id="templateDesc" class="brief">选择内置场景、lib 预设或直接编写 Python class。</div>
+      <textarea id="codeEditor" spellcheck="false"></textarea>
+      <button class="btn-primary" onclick="synthesize()">解析并投料合成 (Synthesize & Fold)</button>
+      <div class="grid-2">
+        <button class="btn-teal" onclick="callApi('advance_fs', {fs:10})">推进物理时间 (+10 fs)</button>
+        <button class="btn-teal" onclick="callApi('advance_ns', {ns:10})">推进物理时间 (+10 ns)</button>
+      </div>
+      <button class="btn-reset" onclick="callApi('reset_budget', {})">重置整个实验预算 (Reset)</button>
+    </div>
+
+    <!-- Middle Column: 3D Viewport -->
+    <div class="col">
+      <div class="col-hdr">3D 空间构象视口 · 拖拽旋转 / 滚轮缩放</div>
+      <div id="viewModeBanner" class="brief">等待投料合成 (Awaiting Synthesis)</div>
+      <canvas id="view3d" width="560" height="440"></canvas>
+      <div class="brief" id="snapSummary">图例: 蓝/绿/紫=多肽骨架 | 黄菱=硫代位点 | 白三角=钙化位点 | 彩色球=金属/锕系簇</div>
+    </div>
+
+    <!-- Right Column: Instruments & Free Ops -->
+    <div class="col">
+      <div class="col-hdr">实验操控与仪器台 · Probes & Free-Interaction Lab Ops</div>
+      <div class="bar-row">
+        <span>样品管:</span>
+        <select id="aliquotSelect" style="flex:1" onchange="onAliquotSelect()"></select>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab(0)">仪器测量</button>
+        <button class="tab-btn" onclick="switchTab(1)">自由环境操控</button>
+        <button class="tab-btn" onclick="switchTab(2)">多周期汇总</button>
+      </div>
+
+      <!-- Tab 0: Instruments -->
+      <div id="tab0" class="tab-pane active">
+        <div class="grid-2">
+          <button onclick="runInst('run_dls')">运行 DLS (动态光散射)</button>
+          <button onclick="runInst('run_cd')">运行圆二色谱 CD</button>
+          <button class="btn-danger" onclick="runInst('run_dsf')">运行 DSF (销毁样品!)</button>
+          <button onclick="runInst('run_activity', {substrate_conc:15, temp:25, ph:7.4})">测定催化动力学</button>
+          <button class="btn-purple" onclick="runInst('run_gcms')">运行 GC-MS 质谱</button>
+          <button class="btn-purple" onclick="runInst('run_gamma')">运行伽马能谱 (511 keV)</button>
+        </div>
+      </div>
+
+      <!-- Tab 1: Free Environment Ops -->
+      <div id="tab1" class="tab-pane">
+        <div id="envSummary" class="brief">当前自由交互环境: T=25.0°C | pH=7.40</div>
+        <div class="bar-row">
+          <input id="envTemp" type="number" value="28" step="1" style="width:70px" />°C
+          <input id="envPh" type="number" value="7.4" step="0.2" style="width:65px" />pH
+          <button onclick="applyTempPh()">设温/pH</button>
+          <button class="btn-danger" onclick="callApi('env_revert_initial', {})">↺ 回归初始</button>
+        </div>
+        <div class="bar-row">
+          <select id="envMolSelect"></select>
+          <input id="envCustomMol" placeholder="自定义化学式" style="width:105px" />
+          <input id="envMolDose" type="number" value="10" style="width:60px" />mM
+          <button onclick="placeMol()">放置</button>
+          <button onclick="removeMol()">清除</button>
+        </div>
+        <div class="bar-row">
+          <select id="envSrcSelect">
+            <option value="proton">proton</option><option value="neutron">neutron</option>
+            <option value="alpha">alpha</option><option value="gamma">gamma</option>
+            <option value="xray">xray</option><option value="uv">uv</option><option value="thz">thz</option>
+          </select>
+          D:<input id="envSrcDose" type="number" value="10" style="width:58px" />
+          ns:<input id="envSrcDur" type="number" value="5" style="width:55px" />
+          <button onclick="fireSrc()">施加粒子/射线</button>
+          <button onclick="callApi('env_delay', {duration_ns:Number(envSrcDur.value)})">延时</button>
+        </div>
+      </div>
+
+      <!-- Tab 2: Multi-Cycle Results -->
+      <div id="tab2" class="tab-pane">
+        <pre id="cycleReport" style="margin:0;white-space:pre-wrap;font-size:10.5px;max-height:130px;overflow:auto">尚未完成任何任务周期。</pre>
+      </div>
+
+      <div class="metrics-box" id="metricsBox">仪器读数指标摘要将在此处显示...</div>
+      <div class="log-box" id="logBox"></div>
+    </div>
+  </div>
+
+  <script>
+    let catalog = { scenarios: [], lib_presets: [], tasks: [], testbeds: [], molecules: [] };
+    let templatesMap = {};
+    let currentState = null;
+    let rotX = 0.45, rotY = -0.65, zoom = 14.0;
+    let dragging = false, lastX = 0, lastY = 0;
+
+    async function init() {
+      const r = await fetch('/api/catalog');
+      catalog = await r.json();
+
+      const tSel = document.getElementById('templateSelect');
+      catalog.scenarios.forEach(s => {
+        templatesMap[s.id] = s;
+        tSel.add(new Option(s.title, s.id));
+      });
+      catalog.lib_presets.forEach(p => {
+        templatesMap[p.key] = p;
+        tSel.add(new Option(p.title, p.key));
+      });
+      document.getElementById('codeEditor').value = catalog.editor_code || catalog.scenarios[0]?.code || '';
+
+      const taskSel = document.getElementById('taskSelect');
+      taskSel.add(new Option('[自由探索模式 · 无 Task 约束]', '__FREE__'));
+      catalog.tasks.forEach(t => taskSel.add(new Option(t.name, t.key)));
+
+      const tbSel = document.getElementById('testbedSelect');
+      catalog.testbeds.forEach(tb => tbSel.add(new Option(tb.name, tb.key)));
+
+      const molSel = document.getElementById('envMolSelect');
+      catalog.molecules.forEach(m => molSel.add(new Option(m, m)));
+
+      setup3DCanvas();
+      await refreshState();
+      setInterval(refreshState, 1200);
+    }
+
+    function onTemplateSelect() {
+      const k = document.getElementById('templateSelect').value;
+      const item = templatesMap[k];
+      if (item) {
+        document.getElementById('codeEditor').value = item.code;
+        document.getElementById('templateDesc').textContent = item.description || '';
+      }
+    }
+
+    function switchTab(idx) {
+      document.querySelectorAll('.tab-btn').forEach((b, i) => b.classList.toggle('active', i === idx));
+      document.querySelectorAll('.tab-pane').forEach((p, i) => p.classList.toggle('active', i === idx));
+    }
+
+    async function callApi(action, params) {
+      const r = await fetch('/api/call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, params })
+      });
+      const res = await r.json();
+      if (!res.ok) {
+        appendLocalLog(`[错误 ${action}] ${res.error}`, 'error');
+      } else {
+        if (action.startsWith('run_') && res.data) {
+          document.getElementById('metricsBox').textContent =
+            `[${res.data.instrument} | ${res.data.aliquot_id}] ` + JSON.stringify(res.data.metrics, null, 2);
+        } else if (action === 'one_click_test' && res.data) {
+          document.getElementById('metricsBox').textContent =
+            `[Testbed ${res.data.passed ? 'PASS' : 'FAIL'}] RMSD=${res.data.final_rmsd_angstrom}Å | 分子=${JSON.stringify(res.data.molecule_concentrations)}`;
+        }
+        appendLocalLog(`[${action}] OK`, 'ok');
+      }
+      await refreshState();
+      return res;
+    }
+
+    async function synthesize() {
+      const code = document.getElementById('codeEditor').value;
+      await callApi('synthesize', { code, num_aliquots: 5 });
+    }
+
+    async function loadTask() {
+      const ref = document.getElementById('taskSelect').value;
+      if (ref === '__FREE__') {
+        await callApi('reset_budget', {});
+      } else {
+        await callApi('load_task', { task_ref: ref });
+      }
+    }
+
+    async function oneClickTest() {
+      const aid = document.getElementById('aliquotSelect').value || null;
+      const tb = document.getElementById('testbedSelect').value || null;
+      await callApi('one_click_test', { aliquot_id: aid, testbed_ref: tb });
+    }
+
+    async function runInst(action, extra = {}) {
+      const aid = document.getElementById('aliquotSelect').value || null;
+      await callApi(action, { aliquot_id: aid, ...extra });
+    }
+
+    async function onAliquotSelect() {
+      const aid = document.getElementById('aliquotSelect').value;
+      if (aid) await callApi('select_aliquot', { aliquot_id: aid });
+    }
+
+    async function applyTempPh() {
+      await callApi('env_set_temperature', { temp_c: Number(document.getElementById('envTemp').value) });
+      await callApi('env_set_ph', { ph: Number(document.getElementById('envPh').value) });
+    }
+
+    async function placeMol() {
+      const mol = document.getElementById('envCustomMol').value.trim() || document.getElementById('envMolSelect').value;
+      await callApi('env_place_molecule', { molecule: mol, dose: Number(document.getElementById('envMolDose').value) });
+    }
+
+    async function removeMol() {
+      const mol = document.getElementById('envCustomMol').value.trim() || document.getElementById('envMolSelect').value;
+      await callApi('env_remove_molecule', { molecule: mol, dose: Number(document.getElementById('envMolDose').value) });
+    }
+
+    async function fireSrc() {
+      const s = document.getElementById('envSrcSelect').value;
+      const dose = Number(document.getElementById('envSrcDose').value);
+      const duration_ns = Number(document.getElementById('envSrcDur').value);
+      if (['proton', 'neutron', 'alpha'].includes(s)) {
+        await callApi('env_particle_source', { particle: s, dose, duration_ns });
+      } else {
+        await callApi('env_ray_source', { ray_type: s, dose, duration_ns });
+      }
+    }
+
+    function fmtClock(fs) {
+      if (fs < 1e3) return fs.toFixed(1) + ' fs';
+      if (fs < 1e6) return (fs / 1e3).toFixed(3) + ' ps';
+      if (fs < 1e9) return (fs / 1e6).toFixed(4) + ' ns';
+      return (fs / 1e9).toFixed(4) + ' µs';
+    }
+
+    function appendLocalLog(text, level) {
+      const box = document.getElementById('logBox');
+      const div = document.createElement('div');
+      div.className = 'log-' + level;
+      div.textContent = `${new Date().toLocaleTimeString()} ${text}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function refreshState() {
+      const r = await fetch('/api/state');
+      const st = await r.json();
+      currentState = st;
+
+      document.getElementById('clockBadge').textContent = `物理时钟: ${fmtClock(st.status.sim_time_fs)}`;
+      document.getElementById('budgetBadge').textContent =
+        `剩余批次: ${st.status.remaining_batches}/${st.status.max_batches} | 可用样品管: ${st.status.available_aliquots}`;
+
+      const pauseEl = document.getElementById('pauseBadge');
+      pauseEl.textContent = st.status.engine_paused ? '引擎: 已暂停 (PAUSED)' : '引擎: 运行中';
+      pauseEl.className = 'badge ' + (st.status.engine_paused ? 'badge-fail' : 'badge-pass');
+
+      const sigEl = document.getElementById('signalBadge');
+      if (st.testbed_signal === null || st.testbed_signal === undefined) {
+        sigEl.textContent = '引擎信号: [未测试]'; sigEl.className = 'badge';
+      } else if (st.testbed_signal) {
+        sigEl.textContent = '引擎信号: [PASS · 成功]'; sigEl.className = 'badge badge-pass';
+      } else {
+        sigEl.textContent = '引擎信号: [FAIL · 失败]'; sigEl.className = 'badge badge-fail';
+      }
+
+      const tLbl = document.getElementById('taskStatusLabel');
+      if (st.task_status && st.task_status.active) {
+        tLbl.textContent = `任务: ${st.task_status.task_name} (${st.task_status.completed_cycles}/${st.task_status.total_cycles} 周期)`;
+      } else {
+        tLbl.textContent = '当前模式: 自由探索';
+      }
+
+      const env = st.env || {};
+      document.getElementById('envSummary').textContent =
+        `当前自由交互环境: T=${env.temp_c}°C | pH=${env.ph} | 分子=${JSON.stringify(env.molecules || {})}`;
+
+      if (st.task_results && st.task_results.length > 0) {
+        document.getElementById('cycleReport').textContent = st.task_results.map(r =>
+          `周期${r.cycle} [${r.passed ? 'PASS' : 'FAIL'}] ${r.name} | ${r.testbed} | 样品=${r.aliquot_id} | RMSD=${r.rmsd}Å`
+        ).join('\n');
+      }
+
+      // Update aliquot dropdown preserving selection
+      const aSel = document.getElementById('aliquotSelect');
+      const prev = aSel.value || st.selected_aliquot;
+      aSel.innerHTML = '';
+      st.aliquots.forEach(a => {
+        aSel.add(new Option(`${a.aliquot_id} [${a.status}] ${a.assembly_name}`, a.aliquot_id));
+      });
+      if (prev) aSel.value = prev;
+
+      draw3D(st.snapshot_3d);
+    }
+
+    function setup3DCanvas() {
+      const c = document.getElementById('view3d');
+      c.addEventListener('mousedown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+      window.addEventListener('mouseup', () => dragging = false);
+      window.addEventListener('mousemove', e => {
+        if (!dragging) return;
+        rotY += (e.clientX - lastX) * 0.01;
+        rotX += (e.clientY - lastY) * 0.01;
+        lastX = e.clientX; lastY = e.clientY;
+        if (currentState) draw3D(currentState.snapshot_3d);
+      });
+      c.addEventListener('wheel', e => {
+        e.preventDefault();
+        zoom = Math.max(5, Math.min(40, zoom - e.deltaY * 0.01));
+        if (currentState) draw3D(currentState.snapshot_3d);
+      });
+    }
+
+    function project3D(pt, cx, cy) {
+      const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+      const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+      const x1 = pt[0] * cosY - pt[2] * sinY;
+      const z1 = pt[0] * sinY + pt[2] * cosY;
+      const y2 = pt[1] * cosX - z1 * sinX;
+      const z2 = pt[1] * sinX + z1 * cosX;
+      return [cx + x1 * zoom, cy - y2 * zoom, z2];
+    }
+
+    function draw3D(snap) {
+      const c = document.getElementById('view3d');
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#070b12';
+      ctx.fillRect(0, 0, c.width, c.height);
+      const banner = document.getElementById('viewModeBanner');
+      if (!snap) {
+        banner.textContent = '等待投料合成 (Awaiting Synthesis)';
+        return;
+      }
+      const modeMap = {
+        folded: '正常折叠 / 活性构象',
+        aggregated: '[警告] 不可逆团聚沉淀 (PRECIPITATED)',
+        oxidized: '[警告] 不可逆氧化解体 (OXIDIZED)',
+        carbonized: '[辐射] 不可逆辐射碳化崩解 (CARBONIZED)',
+        ruined: '[销毁] 样品已报废 (RUINED)'
+      };
+      banner.textContent = modeMap[snap.visual_mode] || snap.visual_mode;
+      const cx = c.width / 2, cy = c.height / 2;
+
+      // Domains
+      (snap.domains || []).forEach(dom => {
+        const pts = dom.coords.map(p => project3D(p, cx, cy));
+        ctx.strokeStyle = snap.visual_mode === 'aggregated' ? '#ef4444'
+          : snap.visual_mode === 'oxidized' ? '#f59e0b'
+          : snap.visual_mode === 'carbonized' ? '#4b5563' : '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]));
+        ctx.stroke();
+
+        ctx.fillStyle = '#facc15';
+        (dom.thio || []).forEach(t => { const p = project3D(t, cx, cy); ctx.fillRect(p[0]-3, p[1]-3, 6, 6); });
+        ctx.fillStyle = '#e2e8f0';
+        (dom.calc || []).forEach(t => { const p = project3D(t, cx, cy); ctx.fillRect(p[0]-3, p[1]-3, 6, 6); });
+      });
+
+      // Metal clusters
+      (snap.clusters || []).forEach(cl => {
+        const pts = cl.coords.map(p => project3D(p, cx, cy));
+        ctx.strokeStyle = cl.stage === 2 ? '#f472b6' : '#38bdf8';
+        ctx.lineWidth = 1.5;
+        for (let i = 0; i < pts.length; i++) {
+          for (let j = i + 1; j < pts.length; j++) {
+            ctx.beginPath(); ctx.moveTo(pts[i][0], pts[i][1]); ctx.lineTo(pts[j][0], pts[j][1]); ctx.stroke();
+          }
+        }
+        pts.forEach((p, idx) => {
+          ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, Math.PI * 2);
+          ctx.fillStyle = snap.visual_mode === 'carbonized' ? '#1f2937' : (cl.stage === 2 ? '#c084fc' : '#2dd4bf');
+          ctx.fill(); ctx.strokeStyle = '#f8fafc'; ctx.stroke();
+          ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 10px sans-serif';
+          ctx.fillText(cl.elements[idx] || '', p[0] + 8, p[1] + 3);
+        });
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>
