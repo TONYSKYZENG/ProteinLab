@@ -1,40 +1,40 @@
-# 03 · 模拟仪器读数判读与实验调试手册（Instruments & Diagnostics）
+# 03 · Simulated Instrument Diagnostics & Experimental Debugging Manual
 
-在 ProteinLab 中，底层物理真值（$\Delta G$、RMSD、`is_aggregated`、`is_oxidized`、`is_carbonized`、`GT_SUCCESS`）默认对仪器接口层**严格屏蔽**。你需要像真实实验室的结构生物学家与核物理实验员一样，通过六类带噪声的模拟仪器交叉印证，反推出样品的真实物理状态。
+In ProteinLab, underlying physical ground truth ($\Delta G$, RMSD, `is_aggregated`, `is_oxidized`, `is_carbonized`, `GT_SUCCESS`) is **strictly hidden** from the instrument interface by default. Like a real structural biologist or nuclear physicist, you must cross-reference six noisy simulated instruments to deduce the sample's true physical state.
 
 ---
 
-## 一、六类实验室与核物理仪器特性速查
+## 1. Quick Reference for the Six Laboratory & Nuclear Instruments
 
-| 仪器按钮 | 样品损耗 | 核心观测量 | 典型健康信号 | 典型失效 / 异常信号 |
+| Instrument | Sample Cost | Core Observables | Typical Healthy Signal | Typical Failure / Anomaly Signal |
 | :--- | :--- | :--- | :--- | :--- |
-| **DLS（动态光散射）** | 无损 | 流体力学半径 $R_h$ (nm)、PDI | **3.5 ~ 8.5 nm 尖锐单峰**，`PDI < 0.22` | **1500 ~ 4000 nm 宽多峰** + 高底噪 + `PDI > 0.65`（团聚沉淀或辐射碳化）；**15 ~ 85 nm 宽峰 + 2 nm 碎片峰**（自由基氧化断裂） |
-| **CD（圆二色谱）** | 无损 | 190–260 nm 摩尔椭圆度 $[\theta]$ | $\alpha$-螺旋呈现 **208 nm 与 222 nm 清晰双负峰**（193 nm 正峰）；$\beta$-折叠呈现 **218 nm 负峰** | 氧化解体坍缩为 **200 nm 强负峰（无规卷曲）**；沉淀/碳化因严重光散射呈现**平坦高噪基线** |
-| **DSF（热变性熔解）** | **【不可逆销毁！】** | 25–95 °C SYPRO 荧光曲线 $F(T)$ 与导数 $dF/dT$ | 低温基线平缓，高温出现清晰 S 型协同跃迁，$dF/dT$ 峰值给出表观 **$T_m$（如 65–90 °C）** | 初始低温荧光即异常高、无协同熔解峰（说明进样前已变性或沉淀）。**注意：测完后该样品管永久报废为 `RUINED`！** |
-| **催化/酶活动力学** | **【高负载可致失活】** | 0–60 s 吸光度/电流上升斜率 | 稳定线性上升（表观活性 `> 10 µmol/min`） | 死样品呈平坦噪声基线；若设定温度接近 $T_m$、pH 过激或高底物负载且无排杂通道，曲线在**测定中途弯折变平并永久报废该管** |
-| **GC-MS（气质联用）** | 无损 | $m/z$ 1–36 质谱峰、$O_2/H_2$ 速率、$^2\text{H}$ 丰度 | 关卡一：$m/z=32\,(O_2)$ 与 $m/z=2\,(H_2)$ 显著高于本底；关卡二：**$m/z=3\,(HD)$ 与 $m/z=19\,(HDO)$ 暴涨，$\Delta ^2\text{H}$ 显著高于天然 155.76 ppm** | $O_2/H_2$ 趋近于 0（结构已失活或电场/配位不足）；$\Delta ^2\text{H} \approx 0$（未触发 $p\text{-}p$ 聚变） |
-| **HPGe 伽马能谱仪** | 无损 | 50–950 keV 伽马计数与微卡热功率盈余 | 关卡二聚变成功：在 **$511\text{ keV}$** 处出现高信噪比尖锐正电子湮灭全能峰（`SNR > 5σ`），并伴随正向 mW 级热功率盈余 | 仅见指数衰减的天然环境本底与微弱 609 keV 本底峰，511 keV 处无统计显著峰 |
+| **DLS (Dynamic Light Scattering)** | Non-destructive | Hydrodynamic radius $R_h$ (nm), PDI | **Sharp 3.5 ~ 8.5 nm single peak**, `PDI < 0.22` | **Broad 1500 ~ 4000 nm multimodal peak** + high noise floor + `PDI > 0.65` (aggregation or carbonization); **15 ~ 85 nm broad peak + 2 nm fragments** (radical oxidative cleavage) |
+| **CD (Circular Dichroism)** | Non-destructive | 190–260 nm molar ellipticity $[\theta]$ | $\alpha$-helix: **clear dual negative peaks at 208 nm & 222 nm** (positive at 193 nm); $\beta$-sheet: **negative peak at 218 nm** | Oxidative collapse to **200 nm strong negative peak (random coil)**; precipitation/carbonization shows a **flat noisy baseline** due to light scattering |
+| **DSF (Thermal Melt)** | **DESTRUCTIVE!** | 25–95 °C SYPRO fluorescence $F(T)$ & $dF/dT$ | Flat low-T baseline, sharp sigmoidal cooperative transition, $dF/dT$ peak yields apparent **$T_m$ (e.g., 65–90 °C)** | Abnormally high initial fluorescence with no cooperative peak (already denatured/precipitated). **Warning: tube becomes permanently `RUINED` after measurement!** |
+| **Catalytic / Enzyme Kinetics** | **High-load inactivation risk** | 0–60 s absorbance / current slope | Steady linear rise (apparent activity `> 10 µmol/min`) | Dead samples give a flat noisy baseline; near $T_m$, extreme pH, or high substrate load without an exhaust channel, the curve **bends flat mid-assay and permanently ruins the tube** |
+| **GC-MS** | Non-destructive | $m/z$ 1–36 peaks, $O_2/H_2$ rates, $^2\text{H}$ abundance | Scenario 1: $m/z=32\,(O_2)$ & $m/z=2\,(H_2)$ well above background; Scenario 2: **$m/z=3\,(HD)$ & $m/z=19\,(HDO)$ surge, $\Delta ^2\text{H}$ well above natural 155.76 ppm** | $O_2/H_2 \to 0$ (inactivated structure or insufficient field/coordination); $\Delta ^2\text{H} \approx 0$ (no $p\text{-}p$ fusion triggered) |
+| **HPGe Gamma Spectrometer** | Non-destructive | 50–950 keV gamma counts & µcal thermal power excess | Scenario 2 fusion success: sharp high-SNR positron-annihilation photopeak at **$511\text{ keV}$** (`SNR > 5σ`) plus positive mW-level thermal excess | Only exponential environmental background + weak 609 keV background peak; no statistically significant 511 keV peak |
 
 ---
 
-## 二、标准盲测实验工作流（如何省着花预算）
+## 2. Standard Blind-Testing Workflow (Conserving Sample Budget)
 
-每轮实验默认仅有 **5 个合成批次**（每批分装 5 支独立样品管 `B01-T01 ~ B01-T05`）。推荐按照以下顺序节约使用珍贵样品管：
+Each experimental round defaults to **5 synthesis batches** (5 independent aliquot tubes `B01-T01 ~ B01-T05` per batch). Follow this sequence to conserve tubes:
 
-1. **第一步（无损质检）**：对 `T01` 先运行 **DLS** + **CD**。
-   - 若 DLS 直接飙升到 `1500~4000 nm` 且 CD 压扁 $\implies$ 合成即发生**聚集沉淀**！无需浪费时间步进，立刻排查：序列 GRAVY 是否过高？螺旋三维坐标是否发生碰撞？缓冲液温度/pH 是否越界？
-2. **第二步（热稳定性标定，牺牲 1 管）**：对专用牺牲管 `T05` 运行 **DSF 熔解曲线**，测出表观 $T_m$（`T05` 会变成 `RUINED`，但你掌握了安全温度上限）。
-3. **第三步（动力学与时间推进测试）**：对 `T01` 点击 **[推进物理时间 (+10 fs)]** / **[推进物理时间 (+10 ns)]**，再复测 **DLS / CD / 催化动力学 / GC-MS / HPGe 伽马能谱**。
-   - 若刚合成时 DLS 正常（~5 nm），推进几次 `+10 ns` 后 DLS 恶化为 20–70 nm 且 CD 坍缩到 200 nm 负峰 $\implies$ 诊断为**单线态氧自由基（$O^\bullet$）氧化解体**！请检查 `oxygen_exhaust_channel` 是否开启、孔径是否在 `1.9~2.4 Å`、电导率是否足够，并增加 `thio_sites`。
-   - 若推进 1 次时 HPGe 曾闪现 `511 keV` 信号，但多推进几次 `+10 ns` 后信号骤降归零且 DLS 跳升至 `2000~4000 nm` $\implies$ 诊断为 **511 keV 伽马辐射碳化崩解**！请增加 `calcification_sites` 矿化装甲并提高 `self_repair_rate`。
-   - 若结构始终完好、催化产氢产氧正常，但 HPGe 始终无 `511 keV` 峰 $\implies$ 诊断为**量子锁相或自旋阻挫未达标**！请核对关卡二四要素：
-     1. 是否同时具备 `stage=1` 平面钳与 `stage=2` 垂直 `c3_tripod` 重核簇（`Os/Ir/W` + `Th/Lu/Gd`）且轴向间距在 `2.5~5.0 Å`？
-     2. `frequency_thz` 是否在 `2.5~5.2 THz`？
-     3. `stage_phase_delay_fs` 是否命中 `18~36 fs` 锁相窗口？
-     4. `spin_frustration_bias_t` 是否足够高（如 `≥ 6 T`）以阻止双质子过早形成普通 $H_2$ 键？
+1. **Step 1 (Non-destructive QC)**: Run **DLS** + **CD** on `T01` first.
+   - If DLS immediately spikes to `1500~4000 nm` and CD flattens $\implies$ **aggregation/precipitation** occurred right at synthesis! Do not waste steps advancing time—check sequence GRAVY, 3D helix clashes, and buffer temperature/pH immediately.
+2. **Step 2 (Thermal Stability Calibration, sacrifice 1 tube)**: Run **DSF Melt** on dedicated sacrifice tube `T05` to measure apparent $T_m$ (`T05` becomes `RUINED`, but you establish the safe temperature ceiling).
+3. **Step 3 (Kinetics & Time-Advancement Testing)**: Click **[Advance Time (+10 fs)]** / **[Advance Time (+10 ns)]** on `T01`, then re-run **DLS / CD / Kinetics / GC-MS / HPGe**.
+   - If DLS is normal (~5 nm) right after synthesis but degrades to 20–70 nm and CD collapses to a 200 nm negative peak after a few `+10 ns` steps $\implies$ **Singlet oxygen radical ($O^\bullet$) oxidative disintegration**! Verify `oxygen_exhaust_channel` is enabled, `pore_radius_angstrom` is `1.9~2.4 Å`, conductance is sufficient, and increase `thio_sites`.
+   - If HPGe flashes a `511 keV` peak on step 1, then drops to zero after further `+10 ns` steps while DLS jumps to `2000~4000 nm` $\implies$ **511 keV gamma radiation carbonization**! Increase `calcification_sites` armor and `self_repair_rate`.
+   - If the structure remains intact and catalysis produces $H_2/O_2$, yet HPGe shows no `511 keV` peak $\implies$ **Quantum phase-locking or spin frustration is out of spec**! Check all four Scenario 2 conditions:
+     1. Both `stage=1` planar clamp and `stage=2` vertical `c3_tripod` heavy cluster (`Os/Ir/W` + `Th/Lu/Gd`) present with axial spacing `2.5~5.0 Å`?
+     2. `frequency_thz` within `2.5~5.2 THz`?
+     3. `stage_phase_delay_fs` within the `18~36 fs` lock-in window?
+     4. `spin_frustration_bias_t` high enough (e.g., `≥ 6 T`) to prevent premature $H_2$ bond formation?
 
 ---
 
-## 三、Debug 真值透视模式
+## 3. Debug Ground-Truth X-Ray Mode
 
-当你用于教学演示或核对算法行为时，可勾选界面中栏顶部的 **“Debug 真值透视”** 复选框。开启后会显示 5 枚底层物理状态灯（`FOLDED`、`AGGREGATED`、`OXIDIZED`、`CARBONIZED`、`GT_SUCCESS`）以及隐藏物理量（$\Delta G$、RMSD、`tblite` $O\text{-}H$ 键级、`QuTiP` 波包重叠度、$\Delta x$ 展宽、电子屏蔽 $U_e$、氧化/辐射损伤进度与精确失效原因）。关闭该开关即可恢复严格盲测科研模式。
+For teaching demonstrations or algorithm verification, enable the **"Debug Ground-Truth"** checkbox at the top of the center panel. It reveals 5 physical status LEDs (`FOLDED`, `AGGREGATED`, `OXIDIZED`, `CARBONIZED`, `GT_SUCCESS`) along with hidden latent observables ($\Delta G$, RMSD, `tblite` $O\text{-}H$ bond order, `QuTiP` wavepacket overlap, $\Delta x$ spread, electron screening $U_e$, oxidation/radiation damage progress, and exact failure reasons). Disable it to return to strict blind scientific mode.

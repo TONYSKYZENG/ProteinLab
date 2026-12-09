@@ -1,63 +1,63 @@
-# 01 · 基本生化与金属蛋白常识（Biochemistry Fundamentals）
+# 01 · Biochemistry & Metalloprotein Fundamentals
 
-本文档为 ProteinLab 的生物化学入门指南，帮助你从零理解**氨基酸理化性质、蛋白质折叠热力学、金属配位化学、经典天然金属蛋白（血红蛋白 / 光系统）**，以及这些真实生化规律如何直接映射到 ProteinLab 的不可逆物理仿真引擎中。
+This document is an introductory biochemistry guide for ProteinLab. It explains **amino acid physicochemical properties, protein folding thermodynamics, metal coordination chemistry, and classic natural metalloproteins (Hemoglobin / Photosystems)**, as well as how these real biochemical principles map directly onto ProteinLab's irreversible physics simulation engine.
 
 ---
 
-## 一、20 种天然氨基酸的分类与工程直觉
+## 1. Classification & Engineering Intuition for the 20 Natural Amino Acids
 
-蛋白质是由 20 种标准 $\alpha$-氨基酸通过肽键脱水缩合形成的多肽链。设计稳定折叠、不团聚且具备催化能力的蛋白质，首先要掌握氨基酸侧链（R 基团）的四大核心属性：
+Proteins are polypeptide chains formed by dehydration condensation of 20 standard $\alpha$-amino acids via peptide bonds. To design proteins that fold stably, avoid aggregation, and perform catalysis, you first need to master the four core properties of amino acid side chains (R groups):
 
-| 类别 | 单字母缩写 | 典型理化特征 | 在 ProteinLab 中的核心作用 |
+| Category | 1-Letter Codes | Typical Physicochemical Properties | Core Role in ProteinLab |
 | :--- | :--- | :--- | :--- |
-| **疏水脂肪族** | `A, V, I, L, M` | 憎水（Kyte-Doolittle 疏水值 `+1.8 ~ +4.5`），趋向埋入蛋白内部形成疏水核 | 适度提供折叠驱动力；**若占比过高导致表面疏水暴露（GRAVY > 0.35），会直接触发不可逆聚集沉淀 (`is_aggregated`)** |
-| **芳香族** | `F, W, Y` | 含共轭苯环/吲哚环/酚羟基；`Y`（酪氨酸）可作为单电子自由基中继（如光系统 II 中的 $\text{Tyr}_Z$） | 稳定核心堆积、电子传递中继与 $\pi$-$\pi$ 相互作用 |
-| **带正电（碱性）** | `K, R, H` | 生理 pH 下 `K/R` 带正电（极强亲水性 `-3.9 ~ -4.5`）；`H`（组氨酸，$pK_a \approx 6.0$）为经典金属配体 | 提供亲水外表面静电排斥防止沉淀；`H` 的咪唑氮是血红素 Fe、Zn、Mn、Os/Ir 的顶级配位位点 |
-| **带负电（酸性）** | `D, E` | 生理 pH 下带负电（强亲水性 `-3.5`），侧链羧基为硬氧配体 | 形成盐桥稳定折叠，同时是 $\text{Ca}^{2+}$、$\text{Mn}^{3+/4+}$ 及镧系/锕系（Gd/Lu/Th/U）的经典螯合位点 |
-| **极性不带电** | `S, T, N, Q` | 易形成氢键网络，改善水溶性 | 稳定二级结构表面与水分子氢键通道 |
-| **含硫配体** | `C, M` | `C`（半胱氨酸）巯基 `-SH` 是软碱硫配体；`M`（蛋氨酸）含硫醚 | `C` 是铁硫簇（`[4Fe-4S]`）、锌指及 `Os/Ir/W` 超导重金属簇的核心锚点，且能一定程度淬灭氧自由基 |
-| **特殊构象残基** | `G, P` | `G`（甘氨酸）无侧链、极柔顺；`P`（脯氨酸）刚性环，常打断 $\alpha$-螺旋 | 适合转角/连接肽（Loop），在刚性 $\alpha$-螺旋中央应谨慎使用 |
+| **Hydrophobic Aliphatic** | `A, V, I, L, M` | Water-repelling (Kyte-Doolittle hydropathy `+1.8 ~ +4.5`), tends to bury inside the protein core | Provides folding driving force; **if overrepresented and surface-exposed (GRAVY > 0.35), it directly triggers irreversible aggregation/precipitation (`is_aggregated`)** |
+| **Aromatic** | `F, W, Y` | Conjugated phenyl / indole / phenol rings; `Y` (Tyr) acts as a single-electron radical relay (e.g., $\text{Tyr}_Z$ in Photosystem II) | Stabilizes core packing, electron transfer relays, and $\pi$-$\pi$ interactions |
+| **Positively Charged (Basic)** | `K, R, H` | `K/R` positively charged at physiological pH (strongly hydrophilic `-3.9 ~ -4.5`); `H` (His, $pK_a \approx 6.0$) is a classic metal ligand | Provides hydrophilic surface electrostatic repulsion to prevent precipitation; imidazole nitrogen of `H` is a premier ligand for Heme Fe, Zn, Mn, and Os/Ir |
+| **Negatively Charged (Acidic)** | `D, E` | Negatively charged at physiological pH (strongly hydrophilic `-3.5`), side-chain carboxylate acts as a hard oxygen ligand | Forms salt bridges to stabilize folding and serves as a classic chelator for $\text{Ca}^{2+}$, $\text{Mn}^{3+/4+}$, and lanthanides/actinides (Gd/Lu/Th/U) |
+| **Polar Uncharged** | `S, T, N, Q` | Readily forms hydrogen-bond networks, improving aqueous solubility | Stabilizes secondary-structure surfaces and water H-bond channels |
+| **Sulfur-Containing Ligands** | `C, M` | `C` (Cys) thiol `-SH` is a soft-base sulfur ligand; `M` (Met) contains a thioether | `C` is the core anchor for iron-sulfur clusters (`[4Fe-4S]`), zinc fingers, and `Os/Ir/W` heavy-metal clusters, and helps quench oxygen radicals |
+| **Special Conformational** | `G, P` | `G` (Gly) has no side chain and is highly flexible; `P` (Pro) has a rigid ring that often breaks $\alpha$-helices | Suitable for turns/loops; use cautiously in the middle of rigid $\alpha$-helices |
 
-> **序列设计黄金法则（两亲性原则 Amphipathicity）：**
-> 稳定的可溶 $\alpha$-螺旋通常遵循七肽重复（Heptad Repeat）或亲/疏水交替排布，例如每隔 3–4 个残基出现疏水残基（`L/A/V`）与带电亲水残基（`E/D/K/R`），使整条链的 **GRAVY 疏水平均值保持在 `-0.8 ~ +0.25`** 之间，且净电荷不为零以维持胶体静电排斥。
-
----
-
-## 二、蛋白质多级结构与折叠热力学
-
-1. **一级结构（Primary Structure）**：氨基酸线性序列（N 端 $\to$ C 端）。ProteinLab 后端直接调用 `Biopython` 的 `ProteinAnalysis` 计算分子量、等电点（pI）、GRAVY 疏水性、净电荷与不稳定指数。
-2. **二级结构（Secondary Structure）**：
-   - **$\alpha$-螺旋（$\alpha$-Helix）**：每圈 3.6 个残基，沿轴向每残基上升 $1.5\text{ Å}$，螺旋半径约 $2.3\text{ Å}$。`E, A, M, L, K` 倾向最强。在远紫外圆二色谱（CD）中表现为 **208 nm 与 222 nm 双负峰**。
-   - **$\beta$-折叠（$\beta$-Sheet）**：伸展锯齿状氢键片层。`V, I, Y, F, W` 倾向最强。CD 表现为 **218 nm 单负峰**。
-   - **无规卷曲（Random Coil / Loop）**：缺乏规整周期性氢键。氧化解体或变性后呈现 **200 nm 强负峰**。
-3. **折叠自由能 $\Delta G$ 与热熔解温度 $T_m$**：
-   - 只有当折叠态自由能 **$\Delta G < 0$**（越负越稳定）且不存在严重原子空间位阻碰撞（Steric Clash）时，多肽链才收敛为稳定的单分散单体。
-   - **熔解温度 $T_m$**：指 50% 蛋白质分子发生热变性展开的温度。增加**金属螯合配位**、**钙化矿化位点（`calcification_sites`）**与**硫代交联位点（`thio_sites`）**可显著抬高 $T_m$（例如从 ~55 °C 提升至 85+ °C）。
-4. **不可逆聚集沉淀（Aggregation & Precipitation）**：
-   - 当疏水表面过度暴露、三维初始排布发生骨架穿透碰撞、或缓冲液温度接近/超过 $T_m$、pH 极端（$<4.2$ 或 $>10.2$）时，蛋白分子暴露的疏水区互相黏连，形成微米级（1500–4000 nm）不溶沉淀团块。在真实物理与 ProteinLab 中，这一过程是**不可逆吸收态**。
+> **Golden Rule of Sequence Design (Amphipathicity):**
+> Stable soluble $\alpha$-helices typically follow a heptad repeat or alternating hydrophilic/hydrophobic pattern—for example, placing hydrophobic residues (`L/A/V`) and charged hydrophilic residues (`E/D/K/R`) every 3–4 residues—keeping the chain's **mean GRAVY hydropathy between `-0.8` and `+0.25`** with a nonzero net charge for colloidal electrostatic repulsion.
 
 ---
 
-## 三、金属蛋白与软硬酸碱配位（HSAB）
+## 2. Protein Structural Hierarchy & Folding Thermodynamics
 
-自然界中超过三分之一的蛋白质依赖金属辅基完成电子传递、气体输运或高能键断裂：
-
-- **硬酸配硬碱**：高价态/小半径金属（$\text{Ca}^{2+}$、$\text{Mn}^{3+/4+}$、以及镧系/锕系 `Gd` / `Lu` / `Th` / `U`）优先被带负电的**氧配体（`D` 天冬氨酸、`E` 谷氨酸）**螯合。
-- **软酸配软碱**：低价态/可极化过渡金属与重贵金属（`Fe-S`、`Zn`、`Os`、`Ir`、`W`、`Pt`）优先与**硫配体（`C` 半胱氨酸、`M` 蛋氨酸、硫代修饰 `thio_sites`）**及**边界氮配体（`H` 组氨酸）**强配位。
-
-### 两大经典天然蓝本（已内置于 `lib/`）
-1. **血红蛋白（Hemoglobin, HbA）**：由 $\alpha_2\beta_2$ 亚基组成，每个亚基通过 F-螺旋上的近端组氨酸（$\alpha$-His87 / $\beta$-His92）配位平面型 **Heme-b（$\text{Fe}$-原卟啉 IX）**，远端组氨酸（$\alpha$-His58 / $\beta$-His63）通过氢键精准稳定结合的 $O_2$ 分子并阻止 $\text{Fe}^{2+}$ 过快自氧化。
-2. **光系统 II 放氧复合物（Photosystem II OEC）**：地球上唯一能在常温常压下高效裂解水分子产生氧气的生物引擎（$2\text{H}_2\text{O} \to \text{O}_2 + 4\text{H}^+ + 4e^-$）。其核心是一个扭曲立方烷-椅式 **$\text{Mn}_4\text{CaO}_5$** 氧桥金属簇，由 D1（PsbA）与 CP43（PsbC）亚基的 Asp/Glu/His 精准固定，并通过精密的质子/氧气排泄通道将产物及时导出。
+1. **Primary Structure**: Linear amino acid sequence (N-terminus $\to$ C-terminus). ProteinLab's backend calls `Biopython`'s `ProteinAnalysis` directly to compute molecular weight, isoelectric point (pI), GRAVY hydropathy, net charge, and instability index.
+2. **Secondary Structure**:
+   - **$\alpha$-Helix**: 3.6 residues per turn, $1.5\text{ Å}$ axial rise per residue, helix radius ~ $2.3\text{ Å}$. `E, A, M, L, K` have the strongest helix propensity. Far-UV circular dichroism (CD) shows **dual negative peaks at 208 nm and 222 nm**.
+   - **$\beta$-Sheet**: Extended pleated hydrogen-bonded sheets. `V, I, Y, F, W` have the strongest sheet propensity. CD shows a **single negative peak at 218 nm**.
+   - **Random Coil / Loop**: Lacks periodic backbone hydrogen bonding. Oxidative disintegration or denaturation produces a **strong negative peak at 200 nm**.
+3. **Folding Free Energy $\Delta G$ & Melting Temperature $T_m$**:
+   - Only when the folded state has **$\Delta G < 0$** (more negative = more stable) and no severe steric clashes does the polypeptide converge to a stable monodisperse monomer.
+   - **Melting Temperature $T_m$**: Temperature at which 50% of protein molecules thermally unfold. Adding **metal chelation**, **calcification/mineralization sites (`calcification_sites`)**, and **thio cross-linking sites (`thio_sites`)** significantly raises $T_m$ (e.g., from ~55 °C to 85+ °C).
+4. **Irreversible Aggregation & Precipitation**:
+   - When hydrophobic surface is overexposed, 3D initial placement causes backbone interpenetration clashes, buffer temperature approaches/exceeds $T_m$, or pH is extreme ($<4.2$ or $>10.2$), exposed hydrophobic patches stick together into micron-scale (1500–4000 nm) insoluble precipitates. In both real physics and ProteinLab, this is an **irreversible absorbing state**.
 
 ---
 
-## 四、从常规催化到极端压力测试的物理桥梁
+## 3. Metalloproteins & Hard-Soft Acid-Base (HSAB) Coordination
 
-ProteinLab 在真实生化框架之上，借助全元素周期表引擎（`ASE` + `tblite` + `QuTiP`）向极端超分子工程延伸：
+Over one-third of proteins in nature rely on metal cofactors for electron transfer, gas transport, or high-energy bond cleavage:
 
-1. **外加方波电场与 $O\text{-}H$ 断键（关卡一）**：吉赫兹/太赫兹强局域电场配合 `Os/Ir/W` 重过渡金属的 $d$ 轨道反馈极化，会显著削弱水分子的 $O\text{-}H$ 键级，使水解活化能指数下降。
-2. **单线态氧自由基（$O^\bullet$）氧化解体**：水裂解产生的孤立氧自由基极具破坏性。若未设计高电导率的疏水**氧排杂通道（`oxygen_exhaust_channel`）**及时排出 $O^\bullet$，自由基会不可逆地切断肽链骨架（`is_oxidized = True`）。
-3. **太赫兹锁相双级镊与飞米级 $p\text{-}p$ 隧穿（关卡二压力测试）**：
-   - **第一级平面钳 (`stage=1`, `Os/Ir/W`)** 负责解离并预捕获双质子；
-   - **第二级垂直 $C_3$ 三爪卡盘 (`stage=2`, `Th/Lu/Gd`)** 在太赫兹相位延迟 $\Delta t$ 窗口内实施轴向压缩，利用强自旋轨道耦合与 `spin_frustration_bias_t` 维持三重态（$S=1$）自旋阻挫，延缓过早结合为普通 $H_2$ 分子，同时凭借高 $Z$ 重核电子云屏蔽（Electron Screening）降低库仑势垒；
-   - 聚变产生的 **$511\text{ keV}$ 正负电子湮灭伽马射线**具有极强电离破坏力，必须依靠**钙化矿化装甲（`calcification_sites`）+ 硫代自由基淬灭（`thio_sites`）+ 原位自修复速率（`self_repair_rate`）**协同抵御，否则蛋白骨架将发生不可逆的**辐射碳化崩解（`is_carbonized = True`）**。
+- **Hard Acids Prefer Hard Bases**: High-valence / small-radius metals ($\text{Ca}^{2+}$, $\text{Mn}^{3+/4+}$, and lanthanides/actinides `Gd` / `Lu` / `Th` / `U`) are preferentially chelated by negatively charged **oxygen ligands (`D` Asp, `E` Glu)**.
+- **Soft Acids Prefer Soft Bases**: Low-valence / polarizable transition metals and heavy noble metals (`Fe-S`, `Zn`, `Os`, `Ir`, `W`, `Pt`) strongly prefer **sulfur ligands (`C` Cys, `M` Met, `thio_sites`)** and **borderline nitrogen ligands (`H` His)**.
+
+### Two Classic Natural Blueprints (Built into `lib/`)
+1. **Hemoglobin (HbA)**: Composed of $\alpha_2\beta_2$ subunits. Each subunit coordinates planar **Heme-b ($\text{Fe}$-protoporphyrin IX)** via the proximal histidine on the F-helix ($\alpha$-His87 / $\beta$-His92), while the distal histidine ($\alpha$-His58 / $\beta$-His63) stabilizes bound $O_2$ via hydrogen bonding and prevents rapid $\text{Fe}^{2+}$ autoxidation.
+2. **Photosystem II Oxygen-Evolving Complex (PSII OEC)**: Earth's only biological engine capable of splitting water into $O_2$ at ambient temperature and pressure ($2\text{H}_2\text{O} \to \text{O}_2 + 4\text{H}^+ + 4e^-$). Its core is a distorted cubane-chair **$\text{Mn}_4\text{CaO}_5$** oxo-bridged cluster anchored by Asp/Glu/His residues from D1 (PsbA) and CP43 (PsbC), with dedicated proton/oxygen exhaust channels.
+
+---
+
+## 4. Bridging Conventional Catalysis to Extreme Stress Tests
+
+Built on top of real biochemistry, ProteinLab extends into extreme supramolecular engineering via its all-element physics engine (`ASE` + `tblite` + `QuTiP`):
+
+1. **Applied Square-Wave Electric Field & $O\text{-}H$ Cleavage (Scenario 1)**: Strong GHz/THz local electric fields combined with $d$-orbital back-donation polarization from heavy transition metals (`Os/Ir/W`) weaken the water $O\text{-}H$ bond order and exponentially lower the hydrolysis activation barrier.
+2. **Singlet Oxygen Radical ($O^\bullet$) Oxidative Disintegration**: Isolated oxygen radicals generated during water splitting are highly destructive. Without a high-conductance hydrophobic **oxygen exhaust channel (`oxygen_exhaust_channel`)** to evacuate $O^\bullet$ promptly, radicals irreversibly cleave the peptide backbone (`is_oxidized = True`).
+3. **THz Phase-Locked Dual-Stage Tweezer & Femtometer $p\text{-}p$ Tunneling (Scenario 2 Stress Test)**:
+   - **Stage-1 Planar Clamp (`stage=1`, `Os/Ir/W`)** dissociates and pre-captures diprotons;
+   - **Stage-2 Vertical $C_3$ Three-Jaw Chuck (`stage=2`, `Th/Lu/Gd`)** compresses axially within the THz phase-delay window $\Delta t$, using strong spin-orbit coupling and `spin_frustration_bias_t` to maintain triplet ($S=1$) spin frustration and delay premature $H_2$ bonding while lowering the Coulomb barrier via high-$Z$ electron screening;
+   - **$511\text{ keV}$ positron-annihilation gamma rays** emitted by fusion are intensely ionizing and must be countered by **calcification armor (`calcification_sites`) + thio radical quenching (`thio_sites`) + in-situ self-repair (`self_repair_rate`)**, otherwise the protein backbone undergoes irreversible **radiation carbonization (`is_carbonized = True`)**.

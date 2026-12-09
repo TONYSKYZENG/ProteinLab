@@ -207,6 +207,15 @@ class FileToolsManager:
     # 2. Strictly Read-Only Operations on `lib/`, `doc/`, `task`, `testbed`
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _is_chinese_doc_path(path: Path, base_dir: Path) -> bool:
+        """Return True if `path` resides inside a Chinese-locale subdirectory (e.g. `zh_cn/`)."""
+        try:
+            rel_parts = path.resolve().relative_to(base_dir.resolve()).parts
+        except Exception:
+            rel_parts = path.parts
+        return any(part.lower() in {"zh_cn", "zh-cn", "zh_tw", "zh-tw"} for part in rel_parts)
+
     def _scope_roots(
         self,
         scope: str,
@@ -218,11 +227,19 @@ class FileToolsManager:
         if sc in ("lib", "all"):
             lib_dir = self.project_root / "lib"
             if lib_dir.is_dir():
-                roots["lib"] = [p for p in sorted(lib_dir.rglob("*.py")) if p.is_file()]
+                roots["lib"] = [
+                    p
+                    for p in sorted(lib_dir.rglob("*.py"))
+                    if p.is_file() and not self._is_chinese_doc_path(p, lib_dir)
+                ]
         if sc in ("doc", "all"):
             doc_dir = self.project_root / "doc"
             if doc_dir.is_dir():
-                roots["doc"] = [p for p in sorted(doc_dir.rglob("*")) if p.is_file()]
+                roots["doc"] = [
+                    p
+                    for p in sorted(doc_dir.rglob("*"))
+                    if p.is_file() and not self._is_chinese_doc_path(p, doc_dir)
+                ]
         if sc in ("task", "all"):
             task_files: List[Path] = []
             if current_task_path and current_task_path.is_file():

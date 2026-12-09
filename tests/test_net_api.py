@@ -216,10 +216,22 @@ def test_coding_agent_rw_tmp_and_ro_docs() -> None:
         assert ro_list["ok"] is True
         assert any("hemoglobin.py" in p for p in ro_list["data"]["lib"])
         assert any("01_biochemistry_fundamentals.md" in p for p in ro_list["data"]["doc"])
+        assert not any("zh_cn" in p.lower() for p in ro_list["data"]["doc"])
 
         ro_read = call("readonly_read", scope="doc", path="01_biochemistry_fundamentals.md", start_line=1, end_line=12)
         assert ro_read["ok"] is True and ro_read["data"]["read_only"] is True
         assert ro_read["data"]["start_line"] == 1 and ro_read["data"]["end_line"] == 12
+        assert "Biochemistry & Metalloprotein Fundamentals" in ro_read["data"]["raw_content"]
+
+        # Chinese docs in doc/zh_cn/ must be completely invisible to network APIs
+        ro_zh_read = call("readonly_read", scope="doc", path="zh_cn/01_biochemistry_fundamentals.md")
+        assert ro_zh_read["ok"] is False
+
+        ro_zh_srch = call("readonly_search", pattern="生物化学", scope="doc")
+        assert ro_zh_srch["ok"] is True and len(ro_zh_srch["data"]) == 0
+
+        ro_en_srch = call("readonly_search", pattern="Metalloprotein", scope="doc")
+        assert ro_en_srch["ok"] is True and len(ro_en_srch["data"]) >= 1
 
         ro_srch = call("readonly_search", pattern="Mn4CaO5", scope="lib")
         assert ro_srch["ok"] is True and len(ro_srch["data"]) >= 1
